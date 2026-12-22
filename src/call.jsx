@@ -1,19 +1,39 @@
 import React,{useEffect,useState} from 'react'
 import {doc,updateDoc} from 'firebase/firestore'
-import {db} from './firebase'
-export const AGORA_APP_ID='' // paste your Agora App ID between the quotes
+import {auth,db} from './firebase'
+// Your Render backend address (no slash at the end)
+export const API=(import.meta.env.VITE_API_URL||'https://yapazed-backend.onrender.com').replace(/\/$/,'')
+let ctx
+const audio=()=>{ctx??=new(window.AudioContext||window.webkitAudioContext)();ctx.resume();return ctx}
+addEventListener('pointerdown',audio) // browsers only allow sound after a tap or click
+function tone(freqs,bursts,every){
+const c=audio(),nodes=[]
+const play=()=>bursts.forEach(([at,len])=>freqs.forEach(f=>{const o=c.createOscillator(),g=c.createGain();g.gain.value=.08;o.frequency.value=f;o.connect(g).connect(c.destination);o.start(c.currentTime+at);o.stop(c.currentTime+at+len);nodes.push(o)}))
+play();const t=setInterval(play,every)
+return()=>{clearInterval(t);nodes.forEach(o=>o.disconnect())}}
+async function getToken(channel){
+const r=await fetch(API+'/api/agora/token',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await auth.currentUser.getIdToken()},body:JSON.stringify({channel})})
+const data=await r.json().catch(()=>({}))
+if(!r.ok)throw new Error(data.error||'The call server answered with error '+r.status+'.')
+return data}
 export default function Call({call,uid,name}){
-const incoming=call.to===uid,live=call.status==='accepted',[error,setError]=useState('')
+const incoming=call.to===uid,live=call.status==='accepted',alerting=call.status==='alerting',[error,setError]=useState(''),[joined,setJoined]=useState(false)
 const set=status=>updateDoc(doc(db,'calls',call.id),{status}).catch(()=>{})
-useEffect(()=>{if(live)return;if(incoming){navigator.vibrate?.([400,200,400]);return}const t=setTimeout(()=>set('ended'),45000);return()=>clearTimeout(t)},[live])
+// the receiving app reports that it is ringing
+useEffect(()=>{if(incoming&&call.status==='ringing')set('alerting')},[call.status])
+useEffect(()=>{if(live)return;const t=setTimeout(()=>set('ended'),45000);return()=>clearTimeout(t)},[live])
+useEffect(()=>{if(live)return
+if(incoming){navigator.vibrate?.([400,200,400]);return tone([880,1108],[[0,.25],[.35,.25],[.7,.25]],2200)}
+if(alerting)return tone([400,450],[[0,.4],[.6,.4]],3000)},[live,alerting])
 useEffect(()=>{if(!live)return;let client,mic,stop=false
-;(async()=>{const {default:RTC}=await import('agora-rtc-sdk-ng');if(stop)return
+;(async()=>{const [{default:RTC},t]=await Promise.all([import('agora-rtc-sdk-ng'),getToken(call.id)]);if(stop)return
 client=RTC.createClient({mode:'rtc',codec:'vp8'})
 client.on('user-published',async(u,type)=>{await client.subscribe(u,type);if(type==='audio')u.audioTrack.play()})
 client.on('user-left',()=>set('ended'))
-await client.join(AGORA_APP_ID,call.id,null,null)
+await client.join(t.appId,call.id,t.token,t.agoraUid)
 mic=await RTC.createMicrophoneAudioTrack();if(stop){mic.close();return client.leave()}
-await client.publish(mic)})().catch(()=>setError('Could not connect. Allow the microphone and use https or localhost.'))
+await client.publish(mic);setJoined(true)})().catch(e=>setError('Could not connect: '+(e.message||'check the microphone permission.')))
 return()=>{stop=true;mic?.close();client?.leave()}},[live])
-return <div className="call" role="dialog"><h1>{name}</h1><p>{error||(live?'Connected':incoming?'Incoming call':'Calling…')}</p>
+const status=live?(joined?'Connected':'Connecting…'):incoming?'Incoming call':alerting?'Ringing…':'Calling…'
+return <div className="call" role="dialog"><h1>{name}</h1><p>{error||status}</p>
 <div>{incoming&&!live&&<button className="btn" onClick={()=>set('accepted')}>Accept</button>}<button className="btn red" onClick={()=>set('ended')}>{live?'Hang up':incoming?'Decline':'Cancel'}</button></div></div>}

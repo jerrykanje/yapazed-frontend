@@ -5,7 +5,7 @@ import {collection,doc,query,where,orderBy,onSnapshot,getDoc,setDoc,addDoc,updat
 import {auth,db,upload} from './firebase'
 import {CATS,OPTIONS,HINT,matches} from './data'
 import PlaceInput,{areaOf,townOf} from './place'
-import Call,{AGORA_APP_ID} from './call'
+import Call,{API} from './call'
 import './app.css'
 const K=n=>'K'+Number(n).toLocaleString('en-US')
 const fail=e=>alert(e.code==='permission-denied'?'You are not allowed to do that. Check that the latest Firestore rules are published.':e.message)
@@ -40,6 +40,7 @@ return <article className="feed">{p.img&&<img className="post" src={p.img} alt="
 {open&&<Comments post={p} list={a} me={me} user={user} mod={mine||isAdmin} login={login}/>}</article>}
 function App(){
 const [me0,setAuth]=useState(null),[isAdmin,setAdmin]=useState(false),[priv,setPriv]=useState({}),[stack,setStack]=useState([{p:'home'}]),[cat,setCat]=useState('rent'),[q,setQ]=useState(''),[panel,setPanel]=useState(false),[sec,setSec]=useState('')
+useEffect(()=>{fetch(API+'/health').catch(()=>{})},[])
 useEffect(()=>onIdTokenChanged(auth,u=>{if(!u)return run(()=>signInAnonymously(auth));setAuth({uid:u.uid,anon:u.isAnonymous,verified:u.emailVerified,email:u.email})}),[])
 const uid=me0?.uid,real=me0&&!me0.anon
 useEffect(()=>{setAdmin(false);if(real)getDoc(doc(db,'admin',uid)).then(d=>setAdmin(d.exists())).catch(()=>{})},[uid,real])
@@ -68,11 +69,11 @@ const cover=id=>{const t=rank(live.filter(l=>l.cat===id))[0];return t?t.images[0
 const stats=id=>({f:follows.filter(x=>x.to===id).length,h:live.filter(l=>l.owner===id).reduce((n,l)=>n+l.likes,0)})
 const following=me?follows.filter(x=>x.from===uid).map(x=>({...user(x.to),id:x.to})):[]
 const support1=id=>go('chat',{cid:'admin_'+id,members:['admin',id]})
-const incoming=useQ(()=>real&&query(collection(db,'calls'),where('to','==',uid),where('status','in',['ringing','accepted'])),[uid,real])
-const outgoing=useQ(()=>real&&query(collection(db,'calls'),where('from','==',uid),where('status','in',['ringing','accepted'])),[uid,real])
-const active=[...incoming,...outgoing].find(c=>Date.now()-ms(c.at)<(c.status==='ringing'?60000:7200000))
+const incoming=useQ(()=>real&&query(collection(db,'calls'),where('to','==',uid),where('status','in',['ringing','alerting','accepted'])),[uid,real])
+const outgoing=useQ(()=>real&&query(collection(db,'calls'),where('from','==',uid),where('status','in',['ringing','alerting','accepted'])),[uid,real])
+const active=[...incoming,...outgoing].find(c=>Date.now()-ms(c.at)<(c.status==='accepted'?7200000:60000))
 const allowed=(id,key)=>{const w=user(id)[key]||'all';return isAdmin||w==='all'||(w==='followers'&&follows.some(x=>x.from===uid&&x.to===id))}
-const call=(to,listing='')=>need(()=>{if(!AGORA_APP_ID)return alert('In-app calling is not set up yet.');if(!listing&&!allowed(to,'allowCall'))return alert(user(to).name+' is not accepting calls from you.');run(()=>addDoc(collection(db,'calls'),{from:uid,to,listing,status:'ringing',at:serverTimestamp()}))})
+const call=(to,listing='')=>need(()=>{if(!listing&&!allowed(to,'allowCall'))return alert(user(to).name+' is not accepting calls from you.');run(()=>addDoc(collection(db,'calls'),{from:uid,to,listing,status:'ringing',at:serverTimestamp()}))})
 const dm=(to,l)=>need(()=>{const m=[uid,to].sort(),cid='dm_'+m.join('_'),c=inbox.find(x=>x.id===cid);if(!l&&!allowed(to,'allowMsg')&&!c?.spoke?.[to]&&!c?.listing)return alert(user(to).name+' is not accepting messages from you.');go('chat',{cid,members:m,listing:l?.id,about:l&&{title:l.title,price:l.price,img:l.images[0]}})})
 const review=(c,x,ok)=>run(async()=>{const note=ok?'':prompt('What is wrong with it? The user will get this message.');if(note===null)return;await updateDoc(doc(db,c,x.id),{status:ok?'approved':'rejected',note});if(!ok){const cid='admin_'+x.owner;await setDoc(doc(db,'chats',cid),{members:['admin',x.owner]},{merge:true});await send(cid,uid,'admin',x.owner,'Not approved: '+(x.title||x.text||'your post')+'. '+note)}})
 const Card=({l})=>{const o={...user(l.owner),id:l.owner};return <article className="card">
