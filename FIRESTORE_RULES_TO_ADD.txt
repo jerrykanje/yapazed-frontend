@@ -1,0 +1,6 @@
+Add inside "match /databases/{database}/documents { ... }" in the YAPAZED Firebase project (yapazed-d5d0c):
+
+match /deliveries/{id} {
+  allow read: if request.auth != null && request.auth.uid in resource.data.members;
+  allow write: if false;   // only the Aletwende backend writes here
+}

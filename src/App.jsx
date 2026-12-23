@@ -6,6 +6,7 @@ import {auth,db,upload} from './firebase'
 import {CATS,OPTIONS,HINT,matches} from './data'
 import PlaceInput,{areaOf,townOf} from './place'
 import Call,{API} from './call'
+import {DeliverySheet,Delivery,MyDeliveries,warmLocation} from './delivery'
 import './app.css'
 const K=n=>'K'+Number(n).toLocaleString('en-US')
 const fail=e=>alert(e.code==='permission-denied'?'You are not allowed to do that. Check that the latest Firestore rules are published.':e.message)
@@ -43,6 +44,7 @@ const [me0,setAuth]=useState(null),[isAdmin,setAdmin]=useState(false),[priv,setP
 useEffect(()=>{fetch(API+'/health').catch(()=>{})},[])
 useEffect(()=>onIdTokenChanged(auth,u=>{if(!u)return run(()=>signInAnonymously(auth));setAuth({uid:u.uid,anon:u.isAnonymous,verified:u.emailVerified,email:u.email})}),[])
 const uid=me0?.uid,real=me0&&!me0.anon
+useEffect(()=>{if(real)warmLocation()},[real])
 useEffect(()=>{setAdmin(false);if(real)getDoc(doc(db,'admin',uid)).then(d=>setAdmin(d.exists())).catch(()=>{})},[uid,real])
 useEffect(()=>{if(real)run(async()=>{const r=doc(db,'users',uid);if(!(await getDoc(r)).exists())await setDoc(r,{name:me0.email.split('@')[0],photo:'',town:'',phone:''},{merge:true})})},[uid,real])
 useEffect(()=>{setPriv({});if(uid)return onSnapshot(doc(db,'private',uid),d=>setPriv(d.data()||{}))},[uid])
@@ -96,10 +98,13 @@ if(v.p==='item'){const l=listings.find(x=>x.id===v.id);if(!l)page=<p className="
 <h1>{l.title}</h1><h2>{K(l.price)}</h2><p>{l.address||[l.street,l.area,l.town,'Zambia'].filter(Boolean).join(', ')}</p>
 <dl>{Object.entries(l.info).filter(e=>e[1]).map(([k,x])=><div key={k}><dt>{k}</dt><dd>{x}</dd></div>)}</dl><p>{l.desc}</p>
 <button className="row" onClick={()=>go('profile',{id:l.owner})}><Av u={o}/>{o.name}</button>
-{l.owner!==uid&&<div className="two"><button className="btn" onClick={()=>dm(l.owner,l)}>Message owner</button><button className="btn alt" onClick={()=>call(l.owner,l.id)}>Call in app</button>{o.phone&&<a className="btn alt" href={'tel:'+o.phone.replace(/ /g,'')}>Call phone</a>}</div>}</>}}
+{l.owner!==uid&&<div className="two"><button className="btn" onClick={()=>dm(l.owner,l)}>Message owner</button><button className="btn alt" onClick={()=>call(l.owner,l.id)}>Free app call</button><button className="btn" onClick={()=>need(()=>go('orderDelivery',{listingId:l.id}))}>Order delivery</button>{o.phone&&<a className="btn alt" href={'tel:'+o.phone.replace(/ /g,'')}>Call phone</a>}</div>}</>}}
 if(v.p==='auth')page=<Auth done={home}/>
+if(v.p==='deliveries'&&me)page=<MyDeliveries uid={uid} open={id=>go('delivery',{id})}/>
+if(v.p==='delivery'&&me)page=<Delivery id={v.id} uid={uid} back={back}/>
+if(v.p==='orderDelivery'&&me)page=<DeliverySheet listingId={v.listingId} uid={uid} buyerId={v.buyerId} priv={priv} onClose={back} onDone={id=>{back();go('delivery',{id})}}/>
 if(v.p==='settings'&&me){const save=x=>run(()=>setDoc(doc(db,'users',uid),x,{merge:true}));page=<div className="form">
-<h1>Settings</h1>{me.blocked&&<p className="note">This account has been removed by YapaZed.</p>}
+<h1>Settings</h1><button className="btn alt" onClick={()=>go('deliveries')}>My deliveries</button>{me.blocked&&<p className="note">This account has been removed by YapaZed.</p>}
 <Pick onPick={a=>save({photo:a[0]})}><Av u={me} s={96}/><span>Change photo</span></Pick>
 <button className="btn orange" onClick={()=>go('upload')}>Upload listing</button>
 <button className="btn alt" onClick={()=>setSec(sec==='info'?'':'info')}>Update personal info</button>{sec==='info'&&<ProfileForm key={(me.name||'')+(priv.phone||'')+(priv.address||'')} me={me} priv={priv} uid={uid}/>}
@@ -120,7 +125,7 @@ if(v.p==='admin'&&isAdmin){const wait=[...listings.filter(x=>x.status==='pending
 <h2>Photos to remove from Cloudinary</h2>{trash.map(t=><div className="row" key={t.id}><span>{t.urls.map(x=><a key={x} href={x} target="_blank" rel="noreferrer">{x.split('/').pop()} </a>)}</span><button onClick={()=>run(()=>deleteDoc(doc(db,'trash',t.id)))}>Done</button></div>)}</>}
 if(v.p==='inbox'){const all=inbox.filter(c=>c.last);page=<><h1>Messages</h1>{all.map(c=><button className={'thread'+(c.n?' new':'')} key={c.id} onClick={()=>go('chat',{cid:c.id,members:c.members})}><Av u={user(c.other)} s={48}/>
 <span><b>Message from {user(c.other).name}</b><em>{c.lastBy===c.mk&&'You: '}{c.last}</em></span><small>{when(c.lastAt)}{c.n>0&&<i>{c.n}</i>}</small></button>)}{!all.length&&<p className="empty">No messages yet.</p>}</>}
-if(v.p==='chat'){const mk=v.members.includes(uid)?uid:'admin',other=v.members.find(m=>m!==mk);page=<Chat key={v.cid} cid={v.cid} members={v.members} about={v.about} listing={v.listing} uid={uid} mk={mk} other={other} o={user(other)} info={inbox.find(c=>c.id===v.cid)}/>}
+if(v.p==='chat'){const mk=v.members.includes(uid)?uid:'admin',other=v.members.find(m=>m!==mk);page=<Chat onDelivery={v.listing&&mk!=='admin'?()=>go('orderDelivery',{listingId:v.listing,buyerId:other}):null} key={v.cid} cid={v.cid} members={v.members} about={v.about} listing={v.listing} uid={uid} mk={mk} other={other} o={user(other)} info={inbox.find(c=>c.id===v.cid)}/>}
 if(v.p==='upload')page=!v.cat?<><h1>What are you listing?</h1><div className="tiles">{CATS.map(([id,n])=><button key={id} onClick={()=>go('upload',{cat:id})}><img src={'/img/c_'+id+'.jpg'} alt=""/>{n}</button>)}</div></>:<Upload key={v.cat} c={CATS.find(c=>c[0]===v.cat)} done={x=>run(async()=>{await addDoc(collection(db,'listings'),{...x,owner:uid,likes:0,sold:false,status:isAdmin?'approved':'pending',cat:v.cat,at:serverTimestamp()});alert(isAdmin?'Published.':'Sent for approval. It appears once YapaZed accepts it.');home()})}/>
 if(v.p==='profile'){const o={...user(v.id),id:v.id},s=stats(o.id),mine=o.id===uid,feed=posts.filter(p=>p.owner===o.id&&(p.status==='approved'||mine||isAdmin)),on=following.some(x=>x.id===o.id),f=doc(db,'follows',uid+'_'+o.id);page=<>
 <div className="head"><Av u={o} s={96}/><div><h1>{o.name}</h1>{o.flagged&&<p className="flag">⚑ Flagged account. Take care.</p>}<p>{o.town}</p><p><b>{s.f}</b> followers <b>{s.h}</b> hearts</p></div>{!mine&&<div className="contact"><button onClick={()=>call(o.id)} aria-label="Call">✆</button><button onClick={()=>dm(o.id)} aria-label="Message">✉</button></div>}</div>
@@ -174,13 +179,13 @@ return <form className="form" onSubmit={submit} noValidate><h1>{{signup:'Create 
 {msg&&<p className="note" role="status">{msg}</p>}<button className="btn" disabled={busy}>{{signup:'Create account',login:'Log in',reset:'Send reset link'}[mode]}</button>
 {mode!=='login'&&<button type="button" onClick={()=>{setMode('login');setMsg('')}}>I have an account. Log in</button>}
 {mode==='login'&&<><button type="button" onClick={()=>{setMode('reset');setMsg('')}}>Forgot password?</button><button type="button" onClick={()=>setMode('signup')}>Create an account</button></>}</form>}
-function Chat({cid,members,about,listing,uid,mk,other,o,info}){const [ready,setReady]=useState(false),[ctx,setCtx]=useState(about),end=useRef()
+function Chat({onDelivery,cid,members,about,listing,uid,mk,other,o,info}){const [ready,setReady]=useState(false),[ctx,setCtx]=useState(about),end=useRef()
 useEffect(()=>{setDoc(doc(db,'chats',cid),{members,...(listing&&{listing})},{merge:true}).then(()=>setReady(true)).catch(fail)},[cid])
 const m=useQ(()=>ready&&query(collection(db,'chats',cid,'messages'),orderBy('at')),[cid,ready])
 useEffect(()=>{end.current?.scrollIntoView({block:'end'})},[m.length])
 useEffect(()=>{const read=()=>{if(info?.n&&document.visibilityState==='visible')updateDoc(doc(db,'chats',cid),{['unread.'+mk]:0,['seen.'+mk]:serverTimestamp()}).catch(()=>{})};read();document.addEventListener('visibilitychange',read);return()=>document.removeEventListener('visibilitychange',read)},[info?.n])
 const tick=x=>x.pending?['🕓','Sending']:ms(info?.seen?.[other])>=ms(x.at)?['✓✓','Read']:ms(info?.delivered?.[other])>=ms(x.at)?['✓✓','Delivered']:['✓','Sent']
-return <><div className="row chathead"><Av u={o} s={44}/><b>{o.name}</b></div>
+return <><div className="row chathead"><Av u={o} s={44}/><b>{o.name}</b>{onDelivery&&<button className="btn alt" onClick={onDelivery}>Delivery</button>}</div>
 {m.map(x=>{const mine=mk==='admin'?x.by!==other:x.by===uid,[t,label]=tick(x);return <div key={x.id} className={'msg'+(mine?' mine':'')}>{x.about&&<div className="about"><img src={x.about.img} alt=""/><span>{x.about.title}<br/><b>{K(x.about.price)}</b></span></div>}{x.text}<small>{when(x.at)}{mine&&<span className={label==='Read'?'read':''}> {t} {label}</span>}</small></div>})}
 <div ref={end}/>{ctx&&<p className="note">Asking about: {ctx.title}</p>}
 <Say hint="Write a message" onSend={text=>{setCtx(null);send(cid,uid,mk,other,text,ctx).catch(e=>alert(e.code==='permission-denied'?o.name+' is not accepting messages from you.':e.message))}}/></>}
