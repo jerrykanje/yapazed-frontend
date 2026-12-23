@@ -17,7 +17,7 @@ const data=await r.json().catch(()=>({}))
 if(!r.ok)throw new Error(data.error||'The call server answered with error '+r.status+'.')
 return data}
 export default function Call({call,uid,name}){
-const incoming=call.to===uid,live=call.status==='accepted',alerting=call.status==='alerting',[error,setError]=useState(''),[joined,setJoined]=useState(false)
+const incoming=call.to===uid,live=call.status==='accepted',alerting=call.status==='alerting',[error,setError]=useState(''),[joined,setJoined]=useState(false),[info,setInfo]=useState({mic:0,them:0,heard:false,device:''}),[blocked,setBlocked]=useState(null)
 const set=status=>updateDoc(doc(db,'calls',call.id),{status}).catch(()=>{})
 // the receiving app reports that it is ringing
 useEffect(()=>{if(incoming&&call.status==='ringing')set('alerting')},[call.status])
@@ -25,15 +25,19 @@ useEffect(()=>{if(live)return;const t=setTimeout(()=>set('ended'),45000);return(
 useEffect(()=>{if(live)return
 if(incoming){navigator.vibrate?.([400,200,400]);return tone([880,1108],[[0,.25],[.35,.25],[.7,.25]],2200)}
 if(alerting)return tone([400,450],[[0,.4],[.6,.4]],3000)},[live,alerting])
-useEffect(()=>{if(!live)return;let client,mic,stop=false
+useEffect(()=>{if(!live)return;let client,mic,remote,timer,stop=false
 ;(async()=>{const [{default:RTC},t]=await Promise.all([import('agora-rtc-sdk-ng'),getToken(call.id)]);if(stop)return
+// if the browser blocks sound, show a button to turn it on
+RTC.onAutoplayFailed=()=>setBlocked(()=>()=>{remote?.play();setBlocked(null)})
 client=RTC.createClient({mode:'rtc',codec:'vp8'})
-client.on('user-published',async(u,type)=>{await client.subscribe(u,type);if(type==='audio')u.audioTrack.play()})
+client.on('user-published',async(u,type)=>{try{await client.subscribe(u,type);if(type==='audio'){remote=u.audioTrack;remote.setVolume(100);remote.play()}}catch(e){setError('Could not receive their sound: '+e.message)}})
 client.on('user-left',()=>set('ended'))
 await client.join(t.appId,call.id,t.token,t.agoraUid)
 mic=await RTC.createMicrophoneAudioTrack();if(stop){mic.close();return client.leave()}
-await client.publish(mic);setJoined(true)})().catch(e=>setError('Could not connect: '+(e.message||'check the microphone permission.')))
-return()=>{stop=true;mic?.close();client?.leave()}},[live])
+await client.publish(mic);setJoined(true)
+timer=setInterval(()=>setInfo({mic:mic.getVolumeLevel(),them:remote?.getVolumeLevel()||0,heard:!!remote,device:mic.getTrackLabel()}),200)})().catch(e=>setError('Could not connect: '+(e.message||'check the microphone permission.')))
+return()=>{stop=true;clearInterval(timer);mic?.close();client?.leave()}},[live])
 const status=live?(joined?'Connected':'Connecting…'):incoming?'Incoming call':alerting?'Ringing…':'Calling…'
 return <div className="call" role="dialog"><h1>{name}</h1><p>{error||status}</p>
+{joined&&<div className="levels"><label>Your microphone<meter max="0.6" value={info.mic}/></label><label>{info.heard?'Their voice':'Waiting for their sound…'}<meter max="0.6" value={info.them}/></label><small>{info.device}</small>{blocked&&<button className="btn" onClick={blocked}>Tap to hear</button>}</div>}
 <div>{incoming&&!live&&<button className="btn" onClick={()=>set('accepted')}>Accept</button>}<button className="btn red" onClick={()=>set('ended')}>{live?'Hang up':incoming?'Decline':'Cancel'}</button></div></div>}

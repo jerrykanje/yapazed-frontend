@@ -54,3 +54,4 @@ select{width:100%;border:1px solid var(--line);border-radius:10px;padding:11px;b
 .mine-row{border-bottom:1px solid var(--line);padding-bottom:10px}fieldset{border:1px solid var(--line);border-radius:10px;padding:10px;display:grid;gap:8px}.form input[type=radio]{width:auto}
 dialog{margin:auto;border:0;border-radius:14px;padding:20px;max-width:300px}dialog::backdrop{background:#0007}dialog form{display:flex;gap:10px;justify-content:flex-end;margin-top:12px}
 .call{position:fixed;inset:0;z-index:20;background:#06291a;color:#fff;display:grid;place-content:center;text-align:center;gap:18px;padding:24px}.call>div{display:flex;gap:14px;justify-content:center}.red{background:#d9281c}
+.call>.levels{display:grid;justify-items:center;gap:10px}.levels label{display:grid;gap:4px}.levels meter{width:220px;height:14px}
