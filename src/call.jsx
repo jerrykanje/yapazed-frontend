@@ -4,6 +4,9 @@ import {auth,db} from './firebase'
 // Your Render backend address (no slash at the end)
 export const API=(import.meta.env.VITE_API_URL||'https://yapazed-backend.onrender.com').replace(/\/$/,'')
 let ctx
+// replace public/audio/call.mp3 with your own sound
+const ringtone=new Audio('/audio/call.mp3');ringtone.loop=true
+addEventListener('pointerdown',()=>{if(!ringtone.paused)return;ringtone.muted=true;ringtone.play().then(()=>{ringtone.pause();ringtone.muted=false}).catch(()=>{ringtone.muted=false})},{once:true})
 const audio=()=>{ctx??=new(window.AudioContext||window.webkitAudioContext)();ctx.resume();return ctx}
 addEventListener('pointerdown',audio) // browsers only allow sound after a tap or click
 function tone(freqs,bursts,every){
@@ -23,7 +26,7 @@ const set=status=>updateDoc(doc(db,'calls',call.id),{status}).catch(()=>{})
 useEffect(()=>{if(incoming&&call.status==='ringing')set('alerting')},[call.status])
 useEffect(()=>{if(live)return;const t=setTimeout(()=>set('ended'),45000);return()=>clearTimeout(t)},[live])
 useEffect(()=>{if(live)return
-if(incoming){navigator.vibrate?.([400,200,400]);return tone([880,1108],[[0,.25],[.35,.25],[.7,.25]],2200)}
+if(incoming){navigator.vibrate?.([400,200,400]);ringtone.currentTime=0;ringtone.play().catch(()=>{});return()=>{ringtone.pause();navigator.vibrate?.(0)}}
 if(alerting)return tone([400,450],[[0,.4],[.6,.4]],3000)},[live,alerting])
 useEffect(()=>{if(!live)return;let client,mic,remote,timer,stop=false
 ;(async()=>{const [{default:RTC},t]=await Promise.all([import('agora-rtc-sdk-ng'),getToken(call.id)]);if(stop)return

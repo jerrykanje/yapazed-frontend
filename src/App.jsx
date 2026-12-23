@@ -96,7 +96,7 @@ if(v.p==='home'){const s=q.trim().toLowerCase();page=<>
 if(v.p==='item'){const l=listings.find(x=>x.id===v.id);if(!l)page=<p className="empty">This listing is no longer available.</p>;else{const o=user(l.owner);page=<>
 <div className="slides">{l.images.map((s,i)=><img key={i} src={s} alt={l.title+' photo '+(i+1)}/>)}</div>
 <h1>{l.title}</h1><h2>{K(l.price)}</h2><p>{l.address||[l.street,l.area,l.town,'Zambia'].filter(Boolean).join(', ')}</p>
-<dl>{Object.entries(l.info).filter(e=>e[1]).map(([k,x])=><div key={k}><dt>{k}</dt><dd>{x}</dd></div>)}</dl><p>{l.desc}</p>
+<dl>{Object.entries(l.info).filter(e=>e[1]).map(([k,x])=><div key={k}><dt>{k}</dt><dd>{x}</dd></div>)}</dl><p className="desc">{l.desc}</p>
 <button className="row" onClick={()=>go('profile',{id:l.owner})}><Av u={o}/>{o.name}</button>
 {l.owner!==uid&&<div className="two"><button className="btn" onClick={()=>dm(l.owner,l)}>Message owner</button><button className="btn alt" onClick={()=>call(l.owner,l.id)}>Free app call</button><button className="btn" onClick={()=>need(()=>go('orderDelivery',{listingId:l.id}))}>Order delivery</button>{o.phone&&<a className="btn alt" href={'tel:'+o.phone.replace(/ /g,'')}>Call phone</a>}</div>}</>}}
 if(v.p==='auth')page=<Auth done={home}/>
@@ -104,14 +104,15 @@ if(v.p==='deliveries'&&me)page=<MyDeliveries uid={uid} open={id=>go('delivery',{
 if(v.p==='delivery'&&me)page=<Delivery id={v.id} uid={uid} back={back}/>
 if(v.p==='orderDelivery'&&me)page=<DeliverySheet listingId={v.listingId} uid={uid} buyerId={v.buyerId} priv={priv} onClose={back} onDone={id=>{back();go('delivery',{id})}}/>
 if(v.p==='settings'&&me){const save=x=>run(()=>setDoc(doc(db,'users',uid),x,{merge:true}));page=<div className="form">
-<h1>Settings</h1><button className="btn alt" onClick={()=>go('deliveries')}>My deliveries</button>{me.blocked&&<p className="note">This account has been removed by YapaZed.</p>}
+<h1>Settings</h1>{me.blocked&&<p className="note">This account has been removed by YapaZed.</p>}
 <Pick onPick={a=>save({photo:a[0]})}><Av u={me} s={96}/><span>Change photo</span></Pick>
 <button className="btn orange" onClick={()=>go('upload')}>Upload listing</button>
 <button className="btn alt" onClick={()=>setSec(sec==='info'?'':'info')}>Update personal info</button>{sec==='info'&&<ProfileForm key={(me.name||'')+(priv.phone||'')+(priv.address||'')} me={me} priv={priv} uid={uid}/>}
 <button className="btn alt" onClick={()=>go('mine')}>My listings</button>
+<button className="btn alt" onClick={()=>go('deliveries')}>My deliveries</button>
 <button className="btn alt" onClick={()=>setSec(sec==='who'?'':'who')}>Who can call or message me</button>{sec==='who'&&<div className="form">{[['allowMsg','Who can message me privately'],['allowCall','Who can call me privately']].map(([k,t])=><fieldset key={k}><legend>{t}</legend>{[['all','Everyone'],['followers','Only people who follow me'],['none','No one']].map(([val,n])=><label className="check" key={val}><input type="radio" name={k} checked={(me[k]||'all')===val} onChange={()=>save({[k]:val})}/>{n}</label>)}</fieldset>)}<p className="muted">Customers can always call and message you from your listings.</p></div>}
 {!isAdmin&&<button className="btn alt" onClick={()=>support1(uid)}>Message YapaZed</button>}
-<button onClick={()=>run(async()=>{await signOut(auth);home()})}>Log out</button></div>}
+<button onClick={async()=>{if(await sure('Are you sure you want to log out?'))run(async()=>{await signOut(auth);home()})}}>Log out</button></div>}
 if(v.p==='mine'){const a=listings.filter(l=>l.owner===uid);page=<><h1>My listings</h1>{a.map(l=><div className="mine-row" key={l.id}><div className="row"><img className="thumb" src={l.images[0]} alt=""/><span>{l.title}<br/><b>{K(l.price)}</b><br/><small>{l.status}{l.note&&': '+l.note}</small></span></div>
 <div className="actions"><button className="mini" onClick={()=>go('edit',{id:l.id})}>Edit</button><button className="mini" onClick={()=>run(()=>updateDoc(doc(db,'listings',l.id),{sold:!l.sold}))}>{l.sold?'Mark available':'Mark sold'}</button><button className="mini" onClick={()=>ask('listings',l)}>Delete</button></div></div>)}{!a.length&&<p className="empty">You have no listings yet.</p>}</>}
 if(v.p==='edit'){const l=listings.find(x=>x.id===v.id);page=l&&<Upload key={l.id} c={CATS.find(c=>c[0]===(l.cat==='land'?'landbuy':l.cat))} init={l} done={x=>run(async()=>{await updateDoc(doc(db,'listings',l.id),{...x,note:'',status:isAdmin?'approved':'pending'});const gone=l.images.filter(i=>!x.images.includes(i));if(gone.length)await addDoc(collection(db,'trash'),{urls:gone,at:serverTimestamp()});alert(isAdmin?'Saved.':'Saved. YapaZed will check the changes.');back()})}/>}
@@ -135,10 +136,10 @@ if(v.p==='profile'){const o={...user(v.id),id:v.id},s=stats(o.id),mine=o.id===ui
 {feed.map(p=><Post key={p.id} p={p} me={me} uid={uid} user={user} isAdmin={isAdmin} liked={liked(p.id)} heart={()=>heart('posts',p)} login={()=>go('auth')}/>)}
 {!feed.length&&<Grid a={live.filter(l=>l.owner===o.id)}/>}</>}
 if(v.p==='theirs')page=<><h1>{v.id===uid?'Your listings':user(v.id).name+'’s listings'}</h1><Grid a={live.filter(l=>l.owner===v.id)}/></>
-return <main className={v.p==='home'?'home':''}>
-<header>{stack.length>1&&<button className="icon" onClick={back} aria-label="Back">‹</button>}
+return <main className={v.p==='home'||v.p==='item'||v.p==='auth'?v.p:''}>
+<header>{stack.length>1&&<button className="icon" onClick={v.p==='auth'?home:back} aria-label="Back">‹</button>}
 <button onClick={home}><Logo/></button>
-{me?<span className="end">{isAdmin&&<button className="btn orange" onClick={()=>go('admin')}>Review ({[...listings,...posts].filter(x=>x.status==='pending').length})</button>}<button className="icon" onClick={()=>go('inbox')} aria-label={'Messages, '+unread+' unread'}>✉{unread>0&&<i className="badge">{unread>99?'99+':unread}</i>}</button><button className="icon" onClick={()=>go('settings')} aria-label="Settings">⚙</button></span>:<button className="btn end" onClick={()=>go('auth')}>Log in</button>}</header>
+{me?<span className="end">{isAdmin&&<button className="btn orange" onClick={()=>go('admin')}>Review ({[...listings,...posts].filter(x=>x.status==='pending').length})</button>}<button className="icon" onClick={()=>go('inbox')} aria-label={'Messages, '+unread+' unread'}>✉{unread>0&&<i className="badge">{unread>99?'99+':unread}</i>}</button><button className="icon" onClick={()=>go('settings')} aria-label="Settings">⚙</button></span>:v.p!=='auth'&&<button className="btn end" onClick={()=>go('auth')}>Log in</button>}</header>
 {me&&v.p==='home'&&<button className="hello" onClick={()=>go('profile',{id:uid})}><Av u={me}/>Hi, {me.name}</button>}
 {active&&<Call key={active.id} call={active} uid={uid} name={user(active.from===uid?active.to:active.from).name}/>}
 {me0&&!me0.anon&&!me0.verified&&!isAdmin&&<p className="note">Please verify your email. Check your inbox and spam folder. <button onClick={()=>run(async()=>{await auth.currentUser.reload();await auth.currentUser.getIdToken(true)})}>I have verified</button> <button onClick={()=>run(async()=>{await sendEmailVerification(auth.currentUser);alert('Sent. Check inbox and spam.')})}>Send again</button></p>}
@@ -160,7 +161,7 @@ return <form className="form" onSubmit={e=>{e.preventDefault();if(!pics.length)r
 <PlaceInput placeholder="Address: start typing" value={text} onText={t=>{setText(t);setPlace(null)}} onPick={r=>{setText(r.formatted);setPlace(r);setArea(areaOf(r));setTown(townOf(r))}}/>
 <input placeholder="Area, e.g. Kabwata" value={area} onChange={e=>setArea(e.target.value)} required/><input placeholder="Town, e.g. Lusaka" value={town} onChange={e=>setTown(e.target.value)} required/>
 {c[2].map(k=>OPTIONS[c[0]]?.[k]?<select key={k} name={k} required defaultValue={init?.info?.[k]||""}><option value="" disabled>{k==='For'?'Who is it for?':k}</option>{OPTIONS[c[0]][k].map(o=><option key={o}>{o}</option>)}</select>:<input key={k} name={k} placeholder={k} defaultValue={init?.info?.[k]}/>)}<textarea name="desc" rows="4" placeholder="Describe it" defaultValue={init?.desc}/><button className="btn">{init?'Save changes':'Publish'}</button></form>}
-function Auth({done}){const [mode,setMode]=useState('signup'),[pw,setPw]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false)
+function Auth({done}){const [mode,setMode]=useState('login'),[see,setSee]=useState(false),[pw,setPw]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false)
 const rules=[['At least 8 characters',pw.length>=8],['One capital letter',/[A-Z]/.test(pw)],['One special character, such as ! @ #',/[^A-Za-z0-9\s]/.test(pw)]]
 const submit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),email=f.email.trim().toLowerCase();setMsg('')
 if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))return setMsg('Enter a full email address, like name@example.com.')
@@ -172,13 +173,23 @@ await u.getIdToken(true);await setDoc(doc(db,'private',u.uid),{email},{merge:tru
 if(!(await getDoc(doc(db,'users',u.uid))).exists())await setDoc(doc(db,'users',u.uid),{name:((f.first||'')+' '+(f.last||'')).trim()||email.split('@')[0],photo:'',town:'',phone:''})
 if(mode==='signup'){await sendEmailVerification(u);alert('We emailed you a link to verify your address. Check your inbox and spam folder.')}done()}
 }catch(x){setMsg({'auth/email-already-in-use':'That email already has an account. Log in instead.','auth/invalid-credential':'Wrong email or password.','auth/too-many-requests':'Too many tries. Wait a few minutes.'}[x.code]||x.message)}setBusy(false)}
-return <form className="form" onSubmit={submit} noValidate><h1>{{signup:'Create your account',login:'Log in',reset:'Reset your password'}[mode]}</h1>
-{mode==='signup'&&<><input name="first" placeholder="First name"/><input name="last" placeholder="Last name"/></>}<input name="email" type="email" placeholder="Email address"/>
-{mode!=='reset'&&<input type="password" placeholder="Password" value={pw} onChange={e=>setPw(e.target.value)}/>}
-{mode==='signup'&&<ul className="rules">{rules.map(([t,ok])=><li key={t} className={ok?'ok':''}>{ok?'✓':'○'} {t}</li>)}</ul>}
-{msg&&<p className="note" role="status">{msg}</p>}<button className="btn" disabled={busy}>{{signup:'Create account',login:'Log in',reset:'Send reset link'}[mode]}</button>
-{mode!=='login'&&<button type="button" onClick={()=>{setMode('login');setMsg('')}}>I have an account. Log in</button>}
-{mode==='login'&&<><button type="button" onClick={()=>{setMode('reset');setMsg('')}}>Forgot password?</button><button type="button" onClick={()=>setMode('signup')}>Create an account</button></>}</form>}
+const to=m=>{setMode(m);setMsg('');scrollTo(0,0)}
+const field=(icon,props)=><label className="field"><Ic n={icon}/><input {...props}/></label>
+return <div className="auth" key={mode}><img className="hero" src="/img/hero.jpg" alt=""/>
+<form className="panel" onSubmit={submit} noValidate><span className="badge-ic"><Ic n={mode==='signup'?'add':mode==='reset'?'lock':'user'}/></span>
+<h1>{mode==='login'?<>Welcome <em>Back</em></>:mode==='signup'?<>Create your <em>account</em></>:<>Reset your <em>password</em></>}</h1>
+<p className="sub">{{login:'Sign in to continue to your account',signup:'Join YapaZed to buy and sell',reset:'We will email you a reset link'}[mode]}</p>
+{mode==='signup'&&<>{field('user',{name:'first',placeholder:'First name',autoComplete:'given-name'})}{field('user',{name:'last',placeholder:'Last name',autoComplete:'family-name'})}</>}
+{field('mail',{name:'email',type:'email',placeholder:'Email address',autoComplete:'email'})}
+{mode!=='reset'&&<div className="pwrap">{field('lock',{type:see?'text':'password',placeholder:'Password',value:pw,onChange:e=>setPw(e.target.value)})}<button type="button" onClick={()=>setSee(!see)} aria-label={see?'Hide password':'Show password'}><Ic n="eye"/></button></div>}
+{mode==='login'&&<button type="button" className="link" onClick={()=>to('reset')}>Forgot password?</button>}
+{mode==='signup'&&<ul className="rules">{rules.map(([t,ok])=><li key={t} className={ok?'ok':''}><i>✓</i>{t}</li>)}</ul>}
+{msg&&<p className="note" role="status">{msg}</p>}
+<button className="go" disabled={busy}>{busy?'Please wait…':{signup:'Create account',login:'Log In',reset:'Send reset link'}[mode]} ›</button>
+{mode==='login'?<><p className="or">New to YapaZed?</p><button type="button" className="ghost" onClick={()=>to('signup')}>Create Account ›</button></>:<p className="or">I have an account. <button type="button" className="link" onClick={()=>to('login')}>Log in</button></p>}</form>
+<p className="foot">{mode==='login'?'🔒 Your data is safe with us':'MORE POSSIBILITIES. ALL IN ONE APP.'}</p></div>}
+const ICONS={user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.800-3.600-5-8-5z',add:'M10 12a4.500 4.500 0 1 0 0-9 4.500 4.500 0 0 0 0 9zm0 2c-4.400 0-8 2.200-8 5v2h16v-2c0-2.800-3.600-5-8-5zm9-7h2v2h2v2h-2v2h-2v-2h-2V9h2z',mail:'M3 5h18v2l-9 6-9-6zm0 4.500 9 6 9-6V19H3z',lock:'M7 10V7a5 5 0 0 1 10 0v3h2v11H5V10zm2 0h6V7a3 3 0 0 0-6 0z',eye:'M12 5c5 0 9 4 10 7-1 3-5 7-10 7S3 15 2 12c1-3 5-7 10-7zm0 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z'}
+const Ic=({n})=><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d={ICONS[n]}/></svg>
 function Chat({onDelivery,cid,members,about,listing,uid,mk,other,o,info}){const [ready,setReady]=useState(false),[ctx,setCtx]=useState(about),end=useRef()
 useEffect(()=>{setDoc(doc(db,'chats',cid),{members,...(listing&&{listing})},{merge:true}).then(()=>setReady(true)).catch(fail)},[cid])
 const m=useQ(()=>ready&&query(collection(db,'chats',cid,'messages'),orderBy('at')),[cid,ready])
