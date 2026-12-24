@@ -3,10 +3,10 @@ import {createRoot} from 'react-dom/client'
 import {onIdTokenChanged,signInAnonymously,signInWithEmailAndPassword,createUserWithEmailAndPassword,linkWithCredential,EmailAuthProvider,sendEmailVerification,sendPasswordResetEmail,signOut} from 'firebase/auth'
 import {collection,doc,query,where,orderBy,onSnapshot,getDoc,setDoc,addDoc,updateDoc,deleteDoc,writeBatch,increment,arrayUnion,arrayRemove,serverTimestamp} from 'firebase/firestore'
 import {auth,db,upload} from './firebase'
-import {CATS,OPTIONS,HINT,matches} from './data'
+import {CATS,OPTIONS,HINT,matches,DELIVERABLE} from './data'
 import PlaceInput,{areaOf,townOf} from './place'
 import Call,{API} from './call'
-import {DeliverySheet,Delivery,MyDeliveries,warmLocation} from './delivery'
+import {OrderFlow,Delivery,MyDeliveries,warmLocation,canDeliver} from './delivery'
 import './app.css'
 const K=n=>'K'+Number(n).toLocaleString('en-US')
 const fail=e=>alert(e.code==='permission-denied'?'You are not allowed to do that. Check that the latest Firestore rules are published.':e.message)
@@ -98,11 +98,11 @@ if(v.p==='item'){const l=listings.find(x=>x.id===v.id);if(!l)page=<p className="
 <h1>{l.title}</h1><h2>{K(l.price)}</h2><p>{l.address||[l.street,l.area,l.town,'Zambia'].filter(Boolean).join(', ')}</p>
 <dl>{Object.entries(l.info).filter(e=>e[1]).map(([k,x])=><div key={k}><dt>{k}</dt><dd>{x}</dd></div>)}</dl><p className="desc">{l.desc}</p>
 <button className="row" onClick={()=>go('profile',{id:l.owner})}><Av u={o}/>{o.name}</button>
-{l.owner!==uid&&<div className="two"><button className="btn" onClick={()=>dm(l.owner,l)}>Message owner</button><button className="btn alt" onClick={()=>call(l.owner,l.id)}>Free app call</button><button className="btn" onClick={()=>need(()=>go('orderDelivery',{listingId:l.id}))}>Order delivery</button>{o.phone&&<a className="btn alt" href={'tel:'+o.phone.replace(/ /g,'')}>Call phone</a>}</div>}</>}}
+{l.owner!==uid&&<div className="two"><button className="btn" onClick={()=>dm(l.owner,l)}>Message owner</button><button className="btn alt" onClick={()=>call(l.owner,l.id)}>Free app call</button>{canDeliver(l)&&<button className="btn" onClick={()=>need(()=>go('orderDelivery',{listingId:l.id}))}>Order delivery</button>}{o.phone&&<a className="btn alt" href={'tel:'+o.phone.replace(/ /g,'')}>Call phone</a>}</div>}</>}}
 if(v.p==='auth')page=<Auth done={home}/>
 if(v.p==='deliveries'&&me)page=<MyDeliveries uid={uid} open={id=>go('delivery',{id})}/>
-if(v.p==='delivery'&&me)page=<Delivery id={v.id} uid={uid} back={back}/>
-if(v.p==='orderDelivery'&&me)page=<DeliverySheet listingId={v.listingId} uid={uid} buyerId={v.buyerId} priv={priv} onClose={back} onDone={id=>{back();go('delivery',{id})}}/>
+if(v.p==='delivery'&&me)page=<Delivery key={v.id} id={v.id} uid={uid} home={home}/>
+if(v.p==='orderDelivery'&&me)page=<OrderFlow key={v.listingId} listingId={v.listingId} uid={uid} buyerId={v.buyerId} priv={priv} back={back} done={id=>setStack(st=>[...st.slice(0,-1),{p:'delivery',id}])}/>
 if(v.p==='settings'&&me){const save=x=>run(()=>setDoc(doc(db,'users',uid),x,{merge:true}));page=<div className="form">
 <h1>Settings</h1>{me.blocked&&<p className="note">This account has been removed by YapaZed.</p>}
 <Pick onPick={a=>save({photo:a[0]})}><Av u={me} s={96}/><span>Change photo</span></Pick>
@@ -126,7 +126,7 @@ if(v.p==='admin'&&isAdmin){const wait=[...listings.filter(x=>x.status==='pending
 <h2>Photos to remove from Cloudinary</h2>{trash.map(t=><div className="row" key={t.id}><span>{t.urls.map(x=><a key={x} href={x} target="_blank" rel="noreferrer">{x.split('/').pop()} </a>)}</span><button onClick={()=>run(()=>deleteDoc(doc(db,'trash',t.id)))}>Done</button></div>)}</>}
 if(v.p==='inbox'){const all=inbox.filter(c=>c.last);page=<><h1>Messages</h1>{all.map(c=><button className={'thread'+(c.n?' new':'')} key={c.id} onClick={()=>go('chat',{cid:c.id,members:c.members})}><Av u={user(c.other)} s={48}/>
 <span><b>Message from {user(c.other).name}</b><em>{c.lastBy===c.mk&&'You: '}{c.last}</em></span><small>{when(c.lastAt)}{c.n>0&&<i>{c.n}</i>}</small></button>)}{!all.length&&<p className="empty">No messages yet.</p>}</>}
-if(v.p==='chat'){const mk=v.members.includes(uid)?uid:'admin',other=v.members.find(m=>m!==mk);page=<Chat onDelivery={v.listing&&mk!=='admin'?()=>go('orderDelivery',{listingId:v.listing,buyerId:other}):null} key={v.cid} cid={v.cid} members={v.members} about={v.about} listing={v.listing} uid={uid} mk={mk} other={other} o={user(other)} info={inbox.find(c=>c.id===v.cid)}/>}
+if(v.p==='chat'){const mk=v.members.includes(uid)?uid:'admin',other=v.members.find(m=>m!==mk);page=<Chat onDelivery={v.listing&&mk!=='admin'&&canDeliver(listings.find(x=>x.id===v.listing))?()=>go('orderDelivery',{listingId:v.listing,buyerId:other}):null} key={v.cid} cid={v.cid} members={v.members} about={v.about} listing={v.listing} uid={uid} mk={mk} other={other} o={user(other)} info={inbox.find(c=>c.id===v.cid)}/>}
 if(v.p==='upload')page=!v.cat?<><h1>What are you listing?</h1><div className="tiles">{CATS.map(([id,n])=><button key={id} onClick={()=>go('upload',{cat:id})}><img src={'/img/c_'+id+'.jpg'} alt=""/>{n}</button>)}</div></>:<Upload key={v.cat} c={CATS.find(c=>c[0]===v.cat)} done={x=>run(async()=>{await addDoc(collection(db,'listings'),{...x,owner:uid,likes:0,sold:false,status:isAdmin?'approved':'pending',cat:v.cat,at:serverTimestamp()});alert(isAdmin?'Published.':'Sent for approval. It appears once YapaZed accepts it.');home()})}/>
 if(v.p==='profile'){const o={...user(v.id),id:v.id},s=stats(o.id),mine=o.id===uid,feed=posts.filter(p=>p.owner===o.id&&(p.status==='approved'||mine||isAdmin)),on=following.some(x=>x.id===o.id),f=doc(db,'follows',uid+'_'+o.id);page=<>
 <div className="head"><Av u={o} s={96}/><div><h1>{o.name}</h1>{o.flagged&&<p className="flag">⚑ Flagged account. Take care.</p>}<p>{o.town}</p><p><b>{s.f}</b> followers <b>{s.h}</b> hearts</p></div>{!mine&&<div className="contact"><button onClick={()=>call(o.id)} aria-label="Call">✆</button><button onClick={()=>dm(o.id)} aria-label="Message">✉</button></div>}</div>
@@ -154,10 +154,10 @@ return <form className="form" onSubmit={e=>{e.preventDefault();if(text&&!place&&
 <label>Address<PlaceInput placeholder="Start typing your address" value={text} onText={t=>{setText(t);setPlace(null)}} onPick={r=>{setText(r.formatted);setPlace(r)}}/></label>
 <label className="check"><input type="checkbox" name="show" defaultChecked={!priv.phone||!!me.phone}/> Show my number on listings</label><button className="btn">Save</button></form>}
 function Upload({c,done,init}){const [pics,setPics]=useState(init?.images||[]),[text,setText]=useState(init?.address||''),[place,setPlace]=useState(init?.lat?{lat:init.lat,lon:init.lng}:null),[area,setArea]=useState(init?.area||''),[town,setTown]=useState(init?.town||'')
-return <form className="form" onSubmit={e=>{e.preventDefault();if(!pics.length)return alert('Add at least one photo.');if(!place)return alert('Pick the address from the suggestions.');const f=Object.fromEntries(new FormData(e.target));done({title:f.title,price:+f.price,address:text,area:area.trim(),town:town.trim(),lat:place.lat,lng:place.lon,desc:f.desc,images:pics,info:Object.fromEntries(c[2].map(k=>[k,f[k]]))})}}>
+return <form className="form" onSubmit={e=>{e.preventDefault();if(!pics.length)return alert('Add at least one photo.');if(!place)return alert('Pick the address from the suggestions.');const f=Object.fromEntries(new FormData(e.target));done({title:f.title,price:+f.price,address:text,area:area.trim(),town:town.trim(),lat:place.lat,lng:place.lon,desc:f.desc,images:pics,info:{...Object.fromEntries(c[2].map(k=>[k,f[k]])),...(DELIVERABLE.includes(c[0])&&f.wval?{Weight:f.wval+' '+f.wunit}:{})},...(DELIVERABLE.includes(c[0])&&f.wval?{weight:{value:+f.wval,unit:f.wunit},weightKg:+f.wval/({kg:1,g:1000,l:1,ml:1000}[f.wunit])}:{})})}}>
 <h1>{c[1]}</h1><div className="slots">{pics.map((p,i)=><button type="button" key={i} onClick={()=>setPics(pics.filter((_,j)=>j!==i))}><img src={p} alt="Remove photo"/>{i?'×':'Cover ×'}</button>)}
 {pics.length<6&&<Pick multiple onPick={a=>setPics(p=>[...p,...a].slice(0,6))}><span>＋ Photo {pics.length}/6</span></Pick>}</div>
-<input name="title" placeholder="Title" defaultValue={init?.title} required/><input name="price" type="number" min="1" placeholder="Price (K)" defaultValue={init?.price} required/>
+<input name="title" placeholder="Title" defaultValue={init?.title} required/>{DELIVERABLE.includes(c[0])&&<div className="weight"><input name="wval" inputMode="numeric" pattern="[0-9]{1,2}" maxLength={2} placeholder="Weight (up to 2 digits)" defaultValue={init?.weight?.value} onInput={e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,2)}} required/><select name="wunit" defaultValue={init?.weight?.unit||'kg'}>{['kg','g','l','ml'].map(u=><option key={u}>{u}</option>)}</select></div>}<input name="price" type="number" min="1" placeholder="Price (K)" defaultValue={init?.price} required/>
 <PlaceInput placeholder="Address: start typing" value={text} onText={t=>{setText(t);setPlace(null)}} onPick={r=>{setText(r.formatted);setPlace(r);setArea(areaOf(r));setTown(townOf(r))}}/>
 <input placeholder="Area, e.g. Kabwata" value={area} onChange={e=>setArea(e.target.value)} required/><input placeholder="Town, e.g. Lusaka" value={town} onChange={e=>setTown(e.target.value)} required/>
 {c[2].map(k=>OPTIONS[c[0]]?.[k]?<select key={k} name={k} required defaultValue={init?.info?.[k]||""}><option value="" disabled>{k==='For'?'Who is it for?':k}</option>{OPTIONS[c[0]][k].map(o=><option key={o}>{o}</option>)}</select>:<input key={k} name={k} placeholder={k} defaultValue={init?.info?.[k]}/>)}<textarea name="desc" rows="4" placeholder="Describe it" defaultValue={init?.desc}/><button className="btn">{init?'Save changes':'Publish'}</button></form>}

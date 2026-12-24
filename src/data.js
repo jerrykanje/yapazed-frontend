@@ -20,3 +20,4 @@ export const HINT={rent:P,room:P,buy:P,landrent:P,landbuy:P,carrent:'Search by m
 const same={women:'ladies',woman:'ladies',womens:'ladies',lady:'ladies',children:'kids',child:'kids'}
 const words=t=>t.toLowerCase().replace(/['’]/g,'').replace(/\bt[\s-]?shirt/g,'tshirt').split(/[^a-z0-9]+/).filter(Boolean).map(w=>same[w]||w).map(w=>w.length>3?w.replace(/s$/,''):w)
 export const matches=(l,q)=>{const hay=words([l.title,l.desc,l.area,l.town,l.address,l.street,...Object.values(l.info||{})].filter(Boolean).join(' '));return words(q).every(w=>hay.some(h=>h.startsWith(w)))}
+export const DELIVERABLE=['clothes','shoes','electronics','garden','jewellery']
