@@ -110,3 +110,11 @@ main.auth{background:#11160a;color:#fff}.auth header,main.auth header{background
 .delrow img,.delrow .ph{width:56px;height:56px;border-radius:10px;object-fit:cover;background:#eee;flex:none}.delrow .t{flex:1;display:grid;gap:2px;min-width:0}.delrow small{color:#666;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .delrow .r{display:grid;gap:4px;justify-items:end}.delrow em{font-style:normal;font-size:12px;background:#eee;border-radius:10px;padding:2px 8px}.delrow em.delivered,.delrow em.completed{background:#d7f5dc}.delrow em.cancelled{background:#fbdcdc}
 .weight{display:grid;grid-template-columns:1fr 90px;gap:8px}
+
+/* keep every delivery page inside the screen */
+.stage{width:100%;max-width:100vw;overscroll-behavior:contain}
+.stage *{box-sizing:border-box;min-width:0}
+.addrbar{overflow:hidden}.addrscroll{min-width:0;max-width:100%}.addrscroll span{flex:none}
+.dpanel,.sbody,.dpage{grid-template-columns:minmax(0,1fr)}
+.dpage{display:flex}.paychip{width:100%}.drow span{overflow-wrap:anywhere}
+body:has(.stage){overflow:hidden;position:fixed;width:100%}

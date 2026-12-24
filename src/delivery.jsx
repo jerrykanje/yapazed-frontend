@@ -38,10 +38,14 @@ export function OrderFlow({listingId,uid,buyerId,priv,back,done}){
   const [step,setStep]=useState('summary'),[pay,setPay]=useState(null),[edit,setEdit]=useState(false),[text,setText]=useState('')
   useEffect(()=>{getDoc(doc(db,'listings',listingId)).then(s=>setL(s.exists()?{id:s.id,...s.data()}:false))},[listingId])
   const seller=!!l&&l.owner===uid,mode=seller?'seller':'buyer'
-  // buyer's address: saved address first, otherwise the phone's location
+  // buyer's address = where the phone is right now (real GPS + street name from the backend). Saved address only if GPS is off.
+  const fromGps=async()=>{const p=await askLocation();let address='My current location'
+    try{const r=await post('/yz/reverse',p);if(r.address)address=r.address}catch(e){}
+    return {...p,address}}
   useEffect(()=>{if(!l||seller||drop)return
-    if(priv?.lat&&priv?.lng){setDrop({lat:priv.lat,lng:priv.lng,address:priv.address||'My saved address'});return}
-    askLocation().then(p=>setDrop({...p,address:'My current location'})).catch(e=>{setErr(e.message);setEdit(true)})},[l,seller])
+    fromGps().then(setDrop).catch(e=>{
+      if(priv?.lat&&priv?.lng)setDrop({lat:priv.lat,lng:priv.lng,address:priv.address||'My saved address'})
+      else{setErr(e.message);setEdit(true)}})},[l,seller])
   useEffect(()=>{if(seller&&!drop)setEdit(true)},[seller])
   const items=useMemo(()=>l?[{listingId:l.id,quantity:1}]:null,[l])
   useEffect(()=>{setQ(null);setPay(null);if(!items||!drop)return;setErr('');let dead=false
@@ -60,7 +64,8 @@ export function OrderFlow({listingId,uid,buyerId,priv,back,done}){
     <div className="addrbar"><button aria-label="Back" onClick={back}>✕</button><div className="addrscroll"><span>{l.address||l.area||'Item address'}</span><i>→</i><span onClick={()=>setEdit(true)}>{drop?drop.address:'Add delivery address'}</span></div></div>
     {edit&&<div className="dpanel top"><b>{seller?"Buyer's address":'Deliver to'}</b>
       <PlaceInput value={text} placeholder="Start typing the address" onText={setText} onPick={r=>{setDrop({lat:r.lat,lng:r.lon,address:r.formatted});setText(r.formatted);setEdit(false);setErr('')}}/>
-      <button className="dbtn alt" onClick={()=>askLocation().then(p=>{setDrop({...p,address:'My current location'});setEdit(false);setErr('')}).catch(e=>setErr(e.message))}>Use my current location</button>
+      <button className="dbtn alt" onClick={()=>fromGps().then(p=>{setDrop(p);setEdit(false);setErr('')}).catch(e=>setErr(e.message))}>Use my current location</button>
+      {priv?.lat&&priv?.lng&&<button className="dbtn alt" onClick={()=>{setDrop({lat:priv.lat,lng:priv.lng,address:priv.address||'My saved address'});setEdit(false);setErr('')}}>Use my saved address</button>}
       {drop&&<button className="dbtn alt" onClick={()=>setEdit(false)}>Done</button>}</div>}
     <div className="dpanel bottom">
       <h3>Payment Summary</h3>
@@ -71,6 +76,7 @@ export function OrderFlow({listingId,uid,buyerId,priv,back,done}){
         {!q.driversAvailable&&<p className="dnote">No drivers are close right now. We will keep searching after you confirm.</p>}</>
         :<p className="dnote">{err||(drop?'Working out your delivery…':'Add the delivery address to see the price.')}</p>}
       {q&&err&&<p className="dnote red">{err}</p>}
+      {!q&&!edit&&(err||drop)&&<button className="dbtn alt" onClick={()=>setEdit(true)}>Change delivery address</button>}
       {seller?<div className="paychip static">Cash on delivery · the buyer pays the driver {q?K(q.total):''}</div>
         :<button className="paychip" disabled={!q} onClick={()=>setStep('pay')}>{pay?`Paid ✓ ${pay.label}`:'Choose how to pay'} <span>⌄</span></button>}
       <button className="dbtn" disabled={!ready||busy} onClick={confirm}>{busy?'Please wait…':'Confirm Order'}</button>
