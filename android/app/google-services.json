@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "80709715132",
+    "project_id": "yapazed-d5d0c",
+    "storage_bucket": "yapazed-d5d0c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:80709715132:android:0e3702f631bbcbd57bfcb9",
+        "android_client_info": {
+          "package_name": "com.yapazed.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "80709715132-oguckpof0fm70mkpn5d85eqbnic57gqk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB9j1mHqkRS7OfiAuLpmzyWZvIZNCx8eRo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "80709715132-oguckpof0fm70mkpn5d85eqbnic57gqk.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
