@@ -5,8 +5,7 @@
  */
 
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import * as maplibregl from 'maplibre-gl';
-import maplibreWorkerUrl from './maplibre-worker?worker&url';
+import maplibregl from 'maplibre-gl';
 import polyline from '@mapbox/polyline';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './polyfills';
@@ -15,8 +14,6 @@ import {
   buildRoute, projectOnRoute, pointAt, bearingAt, sliceFrom, bearingBetween, metersBetween, turnToward,
   type RouteModel,
 } from './routeFollow';
-
-maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 const SHOW_MAP_DEBUG = false;
 
@@ -430,7 +427,7 @@ export const MapLibreMap: React.FC<MapLibreMapProps> = ({
   const [isMapLoaded, setIsMapLoaded] = useState(false);
   const [mapDidNotLoad, setMapDidNotLoad] = useState(false);
   const [webglAvailable, setWebglAvailable] = useState<boolean | null>(null);
-  const [workerStatus, setWorkerStatus] = useState('pending');
+  const workerStatus = 'built-in';
   const [styleHttpStatus, setStyleHttpStatus] = useState('pending');
   const [debugEvents, setDebugEvents] = useState({ styledata: 0, sourcedata: 0, idle: 0 });
   const [mapInitializationFailed, setMapInitializationFailed] = useState(false);
@@ -467,23 +464,6 @@ export const MapLibreMap: React.FC<MapLibreMapProps> = ({
       setWebglAvailable(false);
     }
 
-    let worker: Worker | null = null;
-    let workerTimeout: number | undefined;
-    try {
-      worker = new Worker(maplibreWorkerUrl, { type: 'module' });
-      worker.onerror = (event) => {
-        setWorkerStatus(`error: ${event.message || 'worker failed to load'}`);
-        if (workerTimeout !== undefined) window.clearTimeout(workerTimeout);
-        worker?.terminate();
-      };
-      workerTimeout = window.setTimeout(() => {
-        setWorkerStatus('started');
-        worker?.terminate();
-      }, 1000);
-    } catch (error) {
-      setWorkerStatus(`error: ${error instanceof Error ? error.message : String(error)}`);
-    }
-
     const controller = new AbortController();
     void fetch('https://tiles.openfreemap.org/styles/liberty', { signal: controller.signal })
       .then((response) => setStyleHttpStatus(String(response.status)))
@@ -495,8 +475,6 @@ export const MapLibreMap: React.FC<MapLibreMapProps> = ({
 
     return () => {
       controller.abort();
-      if (workerTimeout !== undefined) window.clearTimeout(workerTimeout);
-      worker?.terminate();
     };
   }, []);
 
