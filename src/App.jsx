@@ -1,3 +1,5 @@
+import {playSound} from './sounds'
+import {registerPush} from './push'
 import React,{useState,useEffect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 import {onIdTokenChanged,signInAnonymously,signInWithEmailAndPassword,createUserWithEmailAndPassword,linkWithCredential,EmailAuthProvider,sendEmailVerification,sendPasswordResetEmail,signOut} from 'firebase/auth'
@@ -14,7 +16,7 @@ const run=f=>Promise.resolve().then(f).catch(fail)
 const NOBODY={name:'Removed user',photo:'',town:'',phone:''}
 const ms=t=>t?.toMillis?.()||0
 const when=t=>{if(!t)return '';const d=t.toDate(),time=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});return d.toDateString()===new Date().toDateString()?time:d.toLocaleDateString([],{day:'numeric',month:'short'})+', '+time}
-const send=(cid,by,mk,other,text,about)=>{const b=writeBatch(db);b.set(doc(collection(db,'chats',cid,'messages')),{by,text,at:serverTimestamp(),...(about&&{about})});b.update(doc(db,'chats',cid),{last:text,lastBy:mk,lastAt:serverTimestamp(),['unread.'+other]:increment(1),['spoke.'+by]:true});return b.commit()}
+const send=(cid,by,mk,other,text,about)=>{playSound('outmessage');const b=writeBatch(db);b.set(doc(collection(db,'chats',cid,'messages')),{by,text,at:serverTimestamp(),...(about&&{about})});b.update(doc(db,'chats',cid),{last:text,lastBy:mk,lastAt:serverTimestamp(),['unread.'+other]:increment(1),['spoke.'+by]:true});return b.commit()}
 function useQ(make,deps){const [a,set]=useState([]);useEffect(()=>{set([]);const q=make();if(!q)return;return onSnapshot(q,{includeMetadataChanges:true},s=>set(s.docs.map(d=>({...d.data({serverTimestamps:'estimate'}),id:d.id,pending:d.metadata.hasPendingWrites}))),e=>console.error(e))},deps);return a}
 function useItems(name,uid,admin){
 const pub=useQ(()=>query(collection(db,name),where('status','==','approved')),[])
@@ -59,6 +61,10 @@ const unread=inbox.reduce((n,c)=>n+c.n,0)
 useEffect(()=>{inbox.forEach(c=>{if(c.lastBy&&c.lastBy!==c.mk&&ms(c.lastAt)>ms(c.delivered?.[c.mk]))updateDoc(doc(db,'chats',c.id),{['delivered.'+c.mk]:serverTimestamp()}).catch(()=>{})})},[chats,support])
 const me=real?{...user(uid),id:uid}:null
 const v=stack.at(-1)
+const [sort,setSort]=useState('top'),seenUnread=useRef(null),unreadNow=inbox.reduce((s,c)=>s+c.n,0)
+useEffect(()=>{if(seenUnread.current!==null&&unreadNow>seenUnread.current.n&&Date.now()-seenUnread.current.t>2500)playSound('inmessage');seenUnread.current={n:unreadNow,t:seenUnread.current?.t||Date.now()}},[unreadNow])
+useEffect(()=>{if(uid)registerPush(uid)},[uid])
+const sorted=a=>sort==='top'?rank(a):[...a].sort((x,y)=>x.sold-y.sold||(sort==='low'?x.price-y.price:sort==='high'?y.price-x.price:sort==='new'?ms(y.at)-ms(x.at):ms(x.at)-ms(y.at)))
 const go=(p,x)=>{setPanel(false);setStack(s=>[...s,{p,...x}]);scrollTo(0,0)},back=()=>setStack(s=>s.slice(0,-1)),home=()=>setStack([{p:'home'}])
 const need=f=>!me?go('auth'):f()
 const liked=id=>priv.liked?.includes(id)
@@ -78,7 +84,7 @@ const allowed=(id,key)=>{const w=user(id)[key]||'all';return isAdmin||w==='all'|
 const call=(to,listing='')=>need(()=>{if(!listing&&!allowed(to,'allowCall'))return alert(user(to).name+' is not accepting calls from you.');run(()=>addDoc(collection(db,'calls'),{from:uid,to,listing,status:'ringing',at:serverTimestamp()}))})
 const dm=(to,l)=>need(()=>{const m=[uid,to].sort(),cid='dm_'+m.join('_'),c=inbox.find(x=>x.id===cid);if(!l&&!allowed(to,'allowMsg')&&!c?.spoke?.[to]&&!c?.listing)return alert(user(to).name+' is not accepting messages from you.');go('chat',{cid,members:m,listing:l?.id,about:l&&{title:l.title,price:l.price,img:l.images[0]}})})
 const review=(c,x,ok)=>run(async()=>{const note=ok?'':prompt('What is wrong with it? The user will get this message.');if(note===null)return;await updateDoc(doc(db,c,x.id),{status:ok?'approved':'rejected',note});if(!ok){const cid='admin_'+x.owner;await setDoc(doc(db,'chats',cid),{members:['admin',x.owner]},{merge:true});await send(cid,uid,'admin',x.owner,'Not approved: '+(x.title||x.text||'your post')+'. '+note)}})
-const Card=({l})=>{const o={...user(l.owner),id:l.owner};return <article className="card">
+const Card=({l})=>{const o={...user(l.owner),id:l.owner};return <article className="card">{Date.now()-ms(l.at)<172800000&&<i className="new">NEW</i>}
 <div className="ph"><img src={l.images[0]} alt={l.title} onClick={()=>go('item',{id:l.id})}/>
 <button className={'chip tl'+(liked(l.id)?' on':'')} onClick={()=>heart('listings',l)} aria-label="Heart">{liked(l.id)?'♥':'♡'} {l.likes}</button>
 <button className="chip tr" onClick={()=>go('item',{id:l.id,info:true})} aria-label="Info">i</button>
@@ -86,13 +92,14 @@ const Card=({l})=>{const o={...user(l.owner),id:l.owner};return <article classNa
 <button className="who" onClick={()=>go('profile',{id:o.id})}><Av u={o} s={22}/>{o.name.split(' ')[0]}</button>
 {o.phone&&<a className="tel" href={'tel:'+o.phone.replace(/ /g,'')}>✆ {o.phone}</a>}</div>
 <strong>{K(l.price)}</strong><small>{l.area}</small></article>}
-const Grid=({a})=>a.length?<div className="grid">{rank(a).map(l=><Card key={l.id} l={l}/>)}</div>:<p className="empty">No listings here yet.</p>
+const Grid=({a,raw})=>a.length?<div className="grid">{(raw?a:rank(a)).map(l=><Card key={l.id} l={l}/>)}</div>:<p className="empty">No listings here yet.</p>
 let page
 if(v.p==='home'){const s=q.trim().toLowerCase();page=<>
 {!me&&<button className="banner" onClick={()=>go('auth')}>Log in to start uploading ›</button>}
 {['rent','room','buy','landrent','landbuy'].includes(cat)?<PlaceInput className="search" type="search" placeholder={HINT[cat]} value={q} onText={setQ} onPick={r=>setQ(areaOf(r))}/>:<input className="search" type="search" placeholder={HINT[cat]} value={q} onChange={e=>setQ(e.target.value)}/>}
 <div className="cats">{CATS.map(([id,n])=><button key={id} className={id===cat?'on':''} onClick={()=>{setCat(id);setQ('')}}><img src={cover(id)} alt=""/>{n}</button>)}</div>
-<div className="scroller" key={cat}><Grid a={live.filter(l=>l.cat===cat&&(!s||matches(l,s)))}/></div></>}
+<select className="sort" aria-label="Sort by" value={sort} onChange={e=>setSort(e.target.value)}><option value="top">Sort: Most liked</option><option value="low">Price: Low to high</option><option value="high">Price: High to low</option><option value="new">Newest first</option><option value="old">Oldest first</option></select>
+<div className="scroller" key={cat+sort}><Grid raw a={sorted(live.filter(l=>l.cat===cat&&(!s||matches(l,s))))}/></div></>}
 if(v.p==='item'){const l=listings.find(x=>x.id===v.id);if(!l)page=<p className="empty">This listing is no longer available.</p>;else{const o=user(l.owner);page=<>
 <div className="slides">{l.images.map((s,i)=><img key={i} src={s} alt={l.title+' photo '+(i+1)}/>)}</div>
 <h1>{l.title}</h1><h2>{K(l.price)}</h2><p>{l.address||[l.street,l.area,l.town,'Zambia'].filter(Boolean).join(', ')}</p>
@@ -137,7 +144,7 @@ if(v.p==='profile'){const o={...user(v.id),id:v.id},s=stats(o.id),mine=o.id===ui
 {!feed.length&&<Grid a={live.filter(l=>l.owner===o.id)}/>}</>}
 if(v.p==='theirs')page=<><h1>{v.id===uid?'Your listings':user(v.id).name+'’s listings'}</h1><Grid a={live.filter(l=>l.owner===v.id)}/></>
 return <main className={v.p==='home'||v.p==='item'||v.p==='auth'?v.p:''}>
-<header>{stack.length>1&&<button className="icon" onClick={v.p==='auth'?home:back} aria-label="Back">‹</button>}
+<header><button className="icon back" style={{visibility:stack.length>1?'visible':'hidden'}} onClick={v.p==='auth'?home:back} aria-label="Back">‹</button>
 <button onClick={home}><Logo/></button>
 {me?<span className="end">{isAdmin&&<button className="btn orange" onClick={()=>go('admin')}>Review ({[...listings,...posts].filter(x=>x.status==='pending').length})</button>}<button className="icon" onClick={()=>go('inbox')} aria-label={'Messages, '+unread+' unread'}>✉{unread>0&&<i className="badge">{unread>99?'99+':unread}</i>}</button><button className="icon" onClick={()=>go('settings')} aria-label="Settings">⚙</button></span>:v.p!=='auth'&&<button className="btn end" onClick={()=>go('auth')}>Log in</button>}</header>
 {me&&v.p==='home'&&<button className="hello" onClick={()=>go('profile',{id:uid})}><Av u={me}/>Hi, {me.name}</button>}

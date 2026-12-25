@@ -11,7 +11,7 @@ const audio=()=>{ctx??=new(window.AudioContext||window.webkitAudioContext)();ctx
 addEventListener('pointerdown',audio) // browsers only allow sound after a tap or click
 function tone(freqs,bursts,every){
 const c=audio(),nodes=[]
-const play=()=>bursts.forEach(([at,len])=>freqs.forEach(f=>{const o=c.createOscillator(),g=c.createGain();g.gain.value=.08;o.frequency.value=f;o.connect(g).connect(c.destination);o.start(c.currentTime+at);o.stop(c.currentTime+at+len);nodes.push(o)}))
+const play=()=>bursts.forEach(([at,len])=>freqs.forEach(f=>{const o=c.createOscillator(),g=c.createGain();g.gain.value=.08;o.frequency.value=f;const s=c.currentTime+at;g.gain.setValueAtTime(0,s);g.gain.linearRampToValueAtTime(.05,s+.04);g.gain.setValueAtTime(.05,s+len-.04);g.gain.linearRampToValueAtTime(0,s+len);o.connect(g).connect(c.destination);o.start(c.currentTime+at);o.stop(c.currentTime+at+len);nodes.push(o)}))
 play();const t=setInterval(play,every)
 return()=>{clearInterval(t);nodes.forEach(o=>o.disconnect())}}
 async function getToken(channel){
@@ -24,10 +24,11 @@ const incoming=call.to===uid,live=call.status==='accepted',alerting=call.status=
 const set=status=>updateDoc(doc(db,'calls',call.id),{status}).catch(()=>{})
 // the receiving app reports that it is ringing
 useEffect(()=>{if(incoming&&call.status==='ringing')set('alerting')},[call.status])
-useEffect(()=>{if(live)return;const t=setTimeout(()=>set('ended'),45000);return()=>clearTimeout(t)},[live])
-useEffect(()=>{if(live)return
+const [noAnswer,setNoAnswer]=useState(false)
+useEffect(()=>{if(live)return;let u;const t=setTimeout(()=>{if(incoming)return set('ended');setNoAnswer(true);u=setTimeout(()=>set('missed'),3000)},incoming?52000:45000);return()=>{clearTimeout(t);clearTimeout(u)}},[live])
+useEffect(()=>{if(live||noAnswer)return
 if(incoming){navigator.vibrate?.([400,200,400]);ringtone.currentTime=0;ringtone.play().catch(()=>{});return()=>{ringtone.pause();navigator.vibrate?.(0)}}
-if(alerting)return tone([400,450],[[0,.4],[.6,.4]],3000)},[live,alerting])
+if(alerting)return tone([400,450],[[0,.4],[.6,.4]],3000)},[live,alerting,noAnswer])
 useEffect(()=>{if(!live)return;let client,mic,remote,timer,stop=false
 ;(async()=>{const [{default:RTC},t]=await Promise.all([import('agora-rtc-sdk-ng'),getToken(call.id)]);if(stop)return
 // if the browser blocks sound, show a button to turn it on
@@ -40,7 +41,7 @@ mic=await RTC.createMicrophoneAudioTrack();if(stop){mic.close();return client.le
 await client.publish(mic);setJoined(true)
 timer=setInterval(()=>setInfo({mic:mic.getVolumeLevel(),them:remote?.getVolumeLevel()||0,heard:!!remote,device:mic.getTrackLabel()}),200)})().catch(e=>setError('Could not connect: '+(e.message||'check the microphone permission.')))
 return()=>{stop=true;clearInterval(timer);mic?.close();client?.leave()}},[live])
-const status=live?(joined?'Connected':'Connecting…'):incoming?'Incoming call':alerting?'Ringing…':'Calling…'
+const status=noAnswer?'No answer':live?(joined?'Connected':'Connecting…'):incoming?'Incoming call':alerting?'Ringing…':'Calling…'
 return <div className="call" role="dialog"><h1>{name}</h1><p>{error||status}</p>
-{joined&&<div className="levels"><label>Your microphone<meter max="0.6" value={info.mic}/></label><label>{info.heard?'Their voice':'Waiting for their sound…'}<meter max="0.6" value={info.them}/></label><small>{info.device}</small>{blocked&&<button className="btn" onClick={blocked}>Tap to hear</button>}</div>}
-<div>{incoming&&!live&&<button className="btn" onClick={()=>set('accepted')}>Accept</button>}<button className="btn red" onClick={()=>set('ended')}>{live?'Hang up':incoming?'Decline':'Cancel'}</button></div></div>}
+{blocked&&<button className="btn" onClick={blocked}>Tap to hear</button>}
+<div>{incoming&&!live&&<button className="btn" onClick={()=>set('accepted')}>Accept</button>}<button className="btn red" onClick={()=>set(live||incoming?'ended':'missed')}>{live?'Hang up':incoming?'Decline':'Cancel'}</button></div></div>}

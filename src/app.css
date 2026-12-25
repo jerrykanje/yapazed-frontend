@@ -118,3 +118,7 @@ main.auth{background:#11160a;color:#fff}.auth header,main.auth header{background
 .dpanel,.sbody,.dpage{grid-template-columns:minmax(0,1fr)}
 .dpage{display:flex}.paychip{width:100%}.drow span{overflow-wrap:anywhere}
 body:has(.stage){overflow:hidden;position:fixed;width:100%}
+
+header{gap:4px;min-width:0}header>*{flex-shrink:0}header .back{width:26px;padding:0}header>button:nth-child(2){flex-shrink:1;min-width:0;overflow:hidden}header .logo{font-size:clamp(17px,5.2vw,23px)}header .logo img{width:28px;height:28px}header .end{margin-left:auto;display:flex;gap:2px;align-items:center}header .end .icon{padding:4px 6px}header .end .btn{padding:5px 8px;font-size:12px;white-space:nowrap}
+.card{position:relative}.card>.new{position:absolute;top:6px;left:6px;z-index:2;background:var(--o);color:#fff;font:700 11px sans-serif;padding:2px 7px;border-radius:8px}
+.sort{display:block;margin:6px 0 6px auto;padding:7px 10px;border-radius:10px;border:1px solid #ccc;background:#fff;color:#222}
