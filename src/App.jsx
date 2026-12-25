@@ -1,4 +1,4 @@
-import {playSound} from './sounds'
+ import {playSound} from './sounds'
 import {registerPush} from './push'
 import {useDark,setDark} from './theme'
 import React,{useState,useEffect,useRef} from 'react'
@@ -8,7 +8,7 @@ import {collection,doc,query,where,orderBy,onSnapshot,getDoc,setDoc,addDoc,updat
 import {auth,db,upload} from './firebase'
 import {CATS,OPTIONS,HINT,matches,DELIVERABLE} from './data'
 import PlaceInput,{areaOf,townOf} from './place'
-import Call,{API} from './call'
+import Call,{API,AllowCalls} from './call'
 import {OrderFlow,Delivery,MyDeliveries,warmLocation,canDeliver} from './delivery'
 import './app.css'
 const K=n=>'K'+Number(n).toLocaleString('en-US')
@@ -44,7 +44,7 @@ return <article className="feed">{p.img&&<img className="post" src={p.img} alt="
 {open&&<Comments post={p} list={a} me={me} user={user} mod={mine||isAdmin} login={login}/>}</article>}
 function App(){
 const [me0,setAuth]=useState(null),[isAdmin,setAdmin]=useState(false),[priv,setPriv]=useState({}),[stack,setStack]=useState([{p:'home'}]),[cat,setCat]=useState('rent'),[q,setQ]=useState(''),[panel,setPanel]=useState(false),[sec,setSec]=useState('')
-useEffect(()=>{fetch(API+'/health').catch(()=>{})},[])
+useEffect(()=>{fetch(API+'/yz/health').catch(()=>{})},[])
 useEffect(()=>onIdTokenChanged(auth,u=>{if(!u)return run(()=>signInAnonymously(auth));setAuth({uid:u.uid,anon:u.isAnonymous,verified:u.emailVerified,email:u.email})}),[])
 const uid=me0?.uid,real=me0&&!me0.anon
 useEffect(()=>{if(real)warmLocation()},[real])
@@ -151,6 +151,7 @@ return <main className={v.p==='home'||v.p==='item'||v.p==='auth'?v.p:''}>
 <button onClick={home}><Logo/></button>
 {me?<span className="end">{isAdmin&&<button className="btn orange" onClick={()=>go('admin')}>Review ({[...listings,...posts].filter(x=>x.status==='pending').length})</button>}<button className="icon" onClick={()=>go('inbox')} aria-label={'Messages, '+unread+' unread'}>✉{unread>0&&<i className="badge">{unread>99?'99+':unread}</i>}</button><button className="icon" onClick={()=>go('settings')} aria-label="Settings">⚙</button></span>:v.p!=='auth'&&<button className="btn end" onClick={()=>go('auth')}>Log in</button>}</header>
 {me&&v.p==='home'&&<button className="hello" onClick={()=>go('profile',{id:uid})}><Av u={me}/>Hi, {me.name}</button>}
+{real&&<AllowCalls/>}
 {active&&<Call key={active.id} call={active} uid={uid} name={user(active.from===uid?active.to:active.from).name}/>}
 {me0&&!me0.anon&&!me0.verified&&!isAdmin&&<p className="note">Please verify your email. Check your inbox and spam folder. <button onClick={()=>run(async()=>{await auth.currentUser.reload();await auth.currentUser.getIdToken(true)})}>I have verified</button> <button onClick={()=>run(async()=>{await sendEmailVerification(auth.currentUser);alert('Sent. Check inbox and spam.')})}>Send again</button></p>}
 {page}

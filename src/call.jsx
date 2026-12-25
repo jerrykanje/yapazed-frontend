@@ -1,8 +1,9 @@
 import React,{useEffect,useState} from 'react'
 import {doc,updateDoc} from 'firebase/firestore'
 import {auth,db} from './firebase'
+import {Capacitor} from '@capacitor/core'
 // Your Render backend address (no slash at the end)
-export const API=(import.meta.env.VITE_API_URL||'https://yapazed-backend.onrender.com').replace(/\/$/,'')
+export const API=(import.meta.env.VITE_ALETWENDE_API||'https://aletwend-render-backend.onrender.com').replace(/\/$/,'')
 let ctx
 // replace public/audio/call.mp3 with your own sound
 const ringtone=new Audio('/audio/call.mp3');ringtone.loop=true
@@ -15,10 +16,20 @@ const play=()=>bursts.forEach(([at,len])=>freqs.forEach(f=>{const o=c.createOsci
 play();const t=setInterval(play,every)
 return()=>{clearInterval(t);nodes.forEach(o=>o.disconnect())}}
 async function getToken(channel){
-const r=await fetch(API+'/api/agora/token',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await auth.currentUser.getIdToken()},body:JSON.stringify({channel})})
+const headers={'Content-Type':'application/json',Authorization:'Bearer '+await auth.currentUser.getIdToken()}
+const r=await fetch(API+'/api/agora/token',{method:'POST',headers,body:JSON.stringify({channel})}).catch(()=>{throw new Error('the call server cannot be reached. Check your internet and try again.')})
 const data=await r.json().catch(()=>({}))
 if(!r.ok)throw new Error(data.error||'The call server answered with error '+r.status+'.')
 return data}
+// Asks for the microphone when the app opens, so the phone prompt does not appear in the middle of a call
+export function AllowCalls(){
+const [show,setShow]=useState(false),[denied,setDenied]=useState(false)
+useEffect(()=>{if(!Capacitor.isNativePlatform()||localStorage.getItem('yz-mic'))return
+;(async()=>{const p=await navigator.permissions?.query({name:'microphone'}).catch(()=>null);if(p?.state!=='granted')setShow(true)})()},[])
+const allow=async()=>{try{const s=await navigator.mediaDevices.getUserMedia({audio:true});s.getTracks().forEach(t=>t.stop());localStorage.setItem('yz-mic','1');setShow(false)}catch{setDenied(true)}}
+if(!show)return null
+return <div className="call" role="dialog"><h1>Allow calls</h1><p>{denied?'The microphone is blocked. Open phone Settings, Apps, YapaZed, Permissions, Microphone, then choose Allow.':'YapaZed needs your microphone so people can hear you on calls.'}</p>
+<div><button className="btn" onClick={allow}>{denied?'Try again':'Allow calls'}</button><button className="btn red" onClick={()=>setShow(false)}>Not now</button></div></div>}
 export default function Call({call,uid,name}){
 const incoming=call.to===uid,live=call.status==='accepted',alerting=call.status==='alerting',[error,setError]=useState(''),[joined,setJoined]=useState(false),[info,setInfo]=useState({mic:0,them:0,heard:false,device:''}),[blocked,setBlocked]=useState(null)
 const set=status=>updateDoc(doc(db,'calls',call.id),{status}).catch(()=>{})
