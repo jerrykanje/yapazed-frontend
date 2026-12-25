@@ -1,5 +1,6 @@
 import {playSound} from './sounds'
 import {registerPush} from './push'
+import {useDark,setDark} from './theme'
 import React,{useState,useEffect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 import {onIdTokenChanged,signInAnonymously,signInWithEmailAndPassword,createUserWithEmailAndPassword,linkWithCredential,EmailAuthProvider,sendEmailVerification,sendPasswordResetEmail,signOut} from 'firebase/auth'
@@ -61,6 +62,7 @@ const unread=inbox.reduce((n,c)=>n+c.n,0)
 useEffect(()=>{inbox.forEach(c=>{if(c.lastBy&&c.lastBy!==c.mk&&ms(c.lastAt)>ms(c.delivered?.[c.mk]))updateDoc(doc(db,'chats',c.id),{['delivered.'+c.mk]:serverTimestamp()}).catch(()=>{})})},[chats,support])
 const me=real?{...user(uid),id:uid}:null
 const v=stack.at(-1)
+const dark=useDark()
 const [sort,setSort]=useState('top'),seenUnread=useRef(null),unreadNow=inbox.reduce((s,c)=>s+c.n,0)
 useEffect(()=>{if(seenUnread.current!==null&&unreadNow>seenUnread.current.n&&Date.now()-seenUnread.current.t>2500)playSound('inmessage');seenUnread.current={n:unreadNow,t:seenUnread.current?.t||Date.now()}},[unreadNow])
 useEffect(()=>{if(uid)registerPush(uid)},[uid])
@@ -112,6 +114,7 @@ if(v.p==='delivery'&&me)page=<Delivery key={v.id} id={v.id} uid={uid} home={home
 if(v.p==='orderDelivery'&&me)page=<OrderFlow key={v.listingId} listingId={v.listingId} uid={uid} buyerId={v.buyerId} priv={priv} back={back} done={id=>setStack(st=>[...st.slice(0,-1),{p:'delivery',id}])}/>
 if(v.p==='settings'&&me){const save=x=>run(()=>setDoc(doc(db,'users',uid),x,{merge:true}));page=<div className="form">
 <h1>Settings</h1>{me.blocked&&<p className="note">This account has been removed by YapaZed.</p>}
+<label className="switch"><span>🌙 Dark mode<small>Turns on by itself in the evening, off in the morning</small></span><input type="checkbox" checked={dark} onChange={e=>setDark(e.target.checked)}/></label>
 <Pick onPick={a=>save({photo:a[0]})}><Av u={me} s={96}/><span>Change photo</span></Pick>
 <button className="btn orange" onClick={()=>go('upload')}>Upload listing</button>
 <button className="btn alt" onClick={()=>setSec(sec==='info'?'':'info')}>Update personal info</button>{sec==='info'&&<ProfileForm key={(me.name||'')+(priv.phone||'')+(priv.address||'')} me={me} priv={priv} uid={uid}/>}

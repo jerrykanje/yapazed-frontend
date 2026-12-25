@@ -122,3 +122,27 @@ body:has(.stage){overflow:hidden;position:fixed;width:100%}
 header{gap:4px;min-width:0}header>*{flex-shrink:0}header .back{width:26px;padding:0}header>button:nth-child(2){flex-shrink:1;min-width:0;overflow:hidden}header .logo{font-size:clamp(17px,5.2vw,23px)}header .logo img{width:28px;height:28px}header .end{margin-left:auto;display:flex;gap:2px;align-items:center}header .end .icon{padding:4px 6px}header .end .btn{padding:5px 8px;font-size:12px;white-space:nowrap}
 .card{position:relative}.card>.new{position:absolute;top:6px;left:6px;z-index:2;background:var(--o);color:#fff;font:700 11px sans-serif;padding:2px 7px;border-radius:8px}
 .sort{display:block;margin:6px 0 6px auto;padding:7px 10px;border-radius:10px;border:1px solid #ccc;background:#fff;color:#222}
+
+/* dark mode */
+.switch{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--line);border-radius:14px;padding:12px;font-weight:700}
+.switch small{display:block;font-weight:400;opacity:.75}
+.form .switch input[type=checkbox]{appearance:none;flex:none;width:50px;height:28px;border:0;border-radius:14px;padding:0;background:#b7c0bb radial-gradient(circle 11px at 14px 50%,#fff 98%,#0000) no-repeat;cursor:pointer}
+.form .switch input[type=checkbox]:checked{background:#2fa56c radial-gradient(circle 11px at 36px 50%,#fff 98%,#0000) no-repeat}
+html.dark{--soft:#24443a;--line:#4b5257;--ink:#f1f3f4;color-scheme:dark}
+html.dark body{background:#212529}
+html.dark :where(main:not(.auth),main:not(.auth) header,aside,.stage,.sugg,.about,dialog,.addrbar,.dtop,.dmodal>div,.delrow){background:#2b3035;color:var(--ink)}
+html.dark :where(input:not([type=file]),textarea,select),html.dark .sort,html.dark .sheet select,html.dark .sheet input{background-color:#363c42;color:#f1f3f4;border-color:#555d64}
+html.dark ::placeholder{color:#aab2b8}
+html.dark :where(.muted,.empty,.card small,.rules,.msg small,.sugg small,.delrow small,.thread){color:#b3bcc2}
+html.dark .thread.new{color:var(--ink)}
+html.dark :where(main:not(.auth)) :where(.logo,h2,.alt,.banner,.mini,.row button,.slots .pick,.contact button,.rules .ok,.mydel h3),html.dark aside :where(h2,.alt,.mini,.row button),html.dark .cats .on{color:#72dba8}
+html.dark .btn.alt,html.dark .banner{color:#8ce6bb}
+html.dark .btn:not(.alt){color:#fff}
+html.dark .msg{background:#3a4046}html.dark .msg.mine{background:var(--soft)}html.dark .msg .read{color:#70bcff}
+html.dark .note,html.dark .panel .note{background:#46382a;color:#fbe9d6}
+html.dark .flag{color:#ff8a80}html.dark .heart.on{color:#ff6b6b}
+html.dark .dpage{background:#11182b;color:#fff}
+html.dark .dtop.floating{background:none;color:#111}
+html.dark .delrow{border-color:var(--line)}html.dark .delrow em{background:#4a5157}
+html.dark .delrow em.delivered,html.dark .delrow em.completed{background:#245c36}html.dark .delrow em.cancelled{background:#6b2e2e}
+html.dark .delrow img,html.dark .delrow .ph{background-color:#3a4046}
