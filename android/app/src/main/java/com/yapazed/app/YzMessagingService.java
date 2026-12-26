@@ -39,5 +39,21 @@ public class YzMessagingService extends MessagingService {
     Notification n = b.build();
     if (call) n.flags |= Notification.FLAG_INSISTENT;
     nm.notify(tag.hashCode(), n);
+    if (call && d.get("ringKey") != null && androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) confirmRinging(tag, d.get("ringKey"));
+  }
+
+  private void confirmRinging(String id, String key) {
+    try {
+      java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("https://aletwend-render-backend.onrender.com/yz/ringing").openConnection();
+      c.setRequestMethod("POST");
+      c.setRequestProperty("Content-Type", "application/json");
+      c.setConnectTimeout(8000);
+      c.setReadTimeout(8000);
+      c.setDoOutput(true);
+      String body = new org.json.JSONObject().put("id", id).put("key", key).toString();
+      try (java.io.OutputStream o = c.getOutputStream()) { o.write(body.getBytes("UTF-8")); }
+      c.getResponseCode();
+      c.disconnect();
+    } catch (Exception e) { android.util.Log.w("YapaZed", "ring confirm failed", e); }
   }
 }
