@@ -146,3 +146,18 @@ html.dark .dtop.floating{background:none;color:#111}
 html.dark .delrow{border-color:var(--line)}html.dark .delrow em{background:#4a5157}
 html.dark .delrow em.delivered,html.dark .delrow em.completed{background:#245c36}html.dark .delrow em.cancelled{background:#6b2e2e}
 html.dark .delrow img,html.dark .delrow .ph{background-color:#3a4046}
+
+/* card photos stay inside their frame */
+.ph>img{position:absolute;inset:0;max-width:100%}
+/* admin review photos */
+.review .slides img{height:220px;aspect-ratio:auto;object-fit:contain;min-width:0;background:var(--soft)}
+/* listing page: photo stays, everything under it scrolls */
+main.item{overflow:hidden}
+main.item>.slides{flex:0 0 40vh;flex-basis:40dvh;min-height:0}
+main.item>.info{flex:1 1 0;min-height:0;overflow-y:auto;padding-bottom:16px}
+main.item .desc{max-height:none;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
+.report{margin:4px 0 10px;color:#c0261c!important}
+.sheetbox{display:grid;place-items:center;padding:16px;z-index:12}
+.sheetbox form{background:#fff;border-radius:16px;padding:16px;display:grid;gap:8px;width:100%;max-width:380px;max-height:90vh;overflow-y:auto}
+.sheetbox .mini{text-align:left;padding:8px 10px}
+html.dark .sheetbox form{background:#2b3035;color:var(--ink)}

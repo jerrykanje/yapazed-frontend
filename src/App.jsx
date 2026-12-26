@@ -1,5 +1,5 @@
- import {playSound} from './sounds'
-import {registerPush} from './push'
+import {playSound} from './sounds'
+import {registerPush,unregisterPush} from './push'
 import {useDark,setDark} from './theme'
 import React,{useState,useEffect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -43,7 +43,7 @@ return <article className="feed">{p.img&&<img className="post" src={p.img} alt="
 {mine&&<button className="mini" onClick={()=>setEdit(true)}>Edit</button>}{(mine||isAdmin)&&<button className="mini" onClick={async()=>{if(await sure('Are you sure you want to delete this post?'))run(async()=>{const b=writeBatch(db);b.delete(doc(db,'posts',p.id));if(p.img)b.set(doc(collection(db,'trash')),{urls:[p.img],at:serverTimestamp()});await b.commit()})}}>Delete</button>}</div>
 {open&&<Comments post={p} list={a} me={me} user={user} mod={mine||isAdmin} login={login}/>}</article>}
 function App(){
-const [me0,setAuth]=useState(null),[isAdmin,setAdmin]=useState(false),[priv,setPriv]=useState({}),[stack,setStack]=useState([{p:'home'}]),[cat,setCat]=useState('rent'),[q,setQ]=useState(''),[panel,setPanel]=useState(false),[sec,setSec]=useState('')
+const [me0,setAuth]=useState(null),[isAdmin,setAdmin]=useState(false),[priv,setPriv]=useState({}),[stack,setStack]=useState([{p:'home'}]),[cat,setCat]=useState('rent'),[q,setQ]=useState(''),[panel,setPanel]=useState(false),[report,setReport]=useState(null),[sec,setSec]=useState('')
 useEffect(()=>{fetch(API+'/yz/health').catch(()=>{})},[])
 useEffect(()=>onIdTokenChanged(auth,u=>{if(!u)return run(()=>signInAnonymously(auth));setAuth({uid:u.uid,anon:u.isAnonymous,verified:u.emailVerified,email:u.email})}),[])
 const uid=me0?.uid,real=me0&&!me0.anon
@@ -65,7 +65,7 @@ const v=stack.at(-1)
 const dark=useDark()
 const [sort,setSort]=useState('top'),seenUnread=useRef(null),unreadNow=inbox.reduce((s,c)=>s+c.n,0)
 useEffect(()=>{if(seenUnread.current!==null&&unreadNow>seenUnread.current.n&&Date.now()-seenUnread.current.t>2500)playSound('inmessage');seenUnread.current={n:unreadNow,t:seenUnread.current?.t||Date.now()}},[unreadNow])
-useEffect(()=>{if(uid)registerPush(uid)},[uid])
+useEffect(()=>{if(real)registerPush(uid)},[uid,real])
 const sorted=a=>sort==='top'?rank(a):[...a].sort((x,y)=>x.sold-y.sold||(sort==='low'?x.price-y.price:sort==='high'?y.price-x.price:sort==='new'?ms(y.at)-ms(x.at):ms(x.at)-ms(y.at)))
 const go=(p,x)=>{setPanel(false);setStack(s=>[...s,{p,...x}]);scrollTo(0,0)},back=()=>setStack(s=>s.slice(0,-1)),home=()=>setStack([{p:'home'}])
 const need=f=>!me?go('auth'):f()
@@ -85,6 +85,7 @@ const active=[...incoming,...outgoing].find(c=>Date.now()-ms(c.at)<(c.status==='
 const allowed=(id,key)=>{const w=user(id)[key]||'all';return isAdmin||w==='all'||(w==='followers'&&follows.some(x=>x.from===uid&&x.to===id))}
 const call=(to,listing='')=>need(()=>{if(!listing&&!allowed(to,'allowCall'))return alert(user(to).name+' is not accepting calls from you.');run(()=>addDoc(collection(db,'calls'),{from:uid,to,listing,status:'ringing',at:serverTimestamp()}))})
 const dm=(to,l)=>need(()=>{const m=[uid,to].sort(),cid='dm_'+m.join('_'),c=inbox.find(x=>x.id===cid);if(!l&&!allowed(to,'allowMsg')&&!c?.spoke?.[to]&&!c?.listing)return alert(user(to).name+' is not accepting messages from you.');go('chat',{cid,members:m,listing:l?.id,about:l&&{title:l.title,price:l.price,img:l.images[0]}})})
+const sendReport=async(l,text)=>{const cid='admin_'+uid;try{await setDoc(doc(db,'chats',cid),{members:['admin',uid]},{merge:true});await send(cid,uid,uid,'admin','⚠ REPORT about seller '+user(l.owner).name+' (listing: '+l.title+'): '+text,{title:l.title,price:l.price,img:l.images[0]});setReport(null);alert('Your report was sent to YapaZed.')}catch(e){fail(e)}}
 const review=(c,x,ok)=>run(async()=>{const note=ok?'':prompt('What is wrong with it? The user will get this message.');if(note===null)return;await updateDoc(doc(db,c,x.id),{status:ok?'approved':'rejected',note});if(!ok){const cid='admin_'+x.owner;await setDoc(doc(db,'chats',cid),{members:['admin',x.owner]},{merge:true});await send(cid,uid,'admin',x.owner,'Not approved: '+(x.title||x.text||'your post')+'. '+note)}})
 const Card=({l})=>{const o={...user(l.owner),id:l.owner};return <article className="card">{Date.now()-ms(l.at)<172800000&&<i className="new">NEW</i>}
 <div className="ph"><img src={l.images[0]} alt={l.title} onClick={()=>go('item',{id:l.id})}/>
@@ -104,10 +105,11 @@ if(v.p==='home'){const s=q.trim().toLowerCase();page=<>
 <div className="scroller" key={cat+sort}><Grid raw a={sorted(live.filter(l=>l.cat===cat&&(!s||matches(l,s))))}/></div></>}
 if(v.p==='item'){const l=listings.find(x=>x.id===v.id);if(!l)page=<p className="empty">This listing is no longer available.</p>;else{const o=user(l.owner);page=<>
 <div className="slides">{l.images.map((s,i)=><img key={i} src={s} alt={l.title+' photo '+(i+1)}/>)}</div>
-<h1>{l.title}</h1><h2>{K(l.price)}</h2><p>{l.address||[l.street,l.area,l.town,'Zambia'].filter(Boolean).join(', ')}</p>
+<div className="info" key={l.id}><h1>{l.title}</h1><h2>{K(l.price)}</h2><p>{l.address||[l.street,l.area,l.town,'Zambia'].filter(Boolean).join(', ')}</p>
 <dl>{Object.entries(l.info).filter(e=>e[1]).map(([k,x])=><div key={k}><dt>{k}</dt><dd>{x}</dd></div>)}</dl><p className="desc">{l.desc}</p>
 <button className="row" onClick={()=>go('profile',{id:l.owner})}><Av u={o}/>{o.name}</button>
-{l.owner!==uid&&<div className="two"><button className="btn" onClick={()=>dm(l.owner,l)}>Message owner</button><button className="btn alt" onClick={()=>call(l.owner,l.id)}>Free app call</button>{canDeliver(l)&&<button className="btn" onClick={()=>need(()=>go('orderDelivery',{listingId:l.id}))}>Order delivery</button>}{o.phone&&<a className="btn alt" href={'tel:'+o.phone.replace(/ /g,'')}>Call phone</a>}</div>}</>}}
+{l.owner!==uid&&!isAdmin&&<button className="mini report" onClick={()=>need(()=>setReport(l))}>⚑ Report seller</button>}
+{l.owner!==uid&&<div className="two"><button className="btn" onClick={()=>dm(l.owner,l)}>Message owner</button><button className="btn alt" onClick={()=>call(l.owner,l.id)}>Free app call</button>{canDeliver(l)&&<button className="btn" onClick={()=>need(()=>go('orderDelivery',{listingId:l.id}))}>Order delivery</button>}{o.phone&&<a className="btn alt" href={'tel:'+o.phone.replace(/ /g,'')}>Call phone</a>}</div>}</div></>}}
 if(v.p==='auth')page=<Auth done={home}/>
 if(v.p==='deliveries'&&me)page=<MyDeliveries uid={uid} open={id=>go('delivery',{id})}/>
 if(v.p==='delivery'&&me)page=<Delivery key={v.id} id={v.id} uid={uid} home={home}/>
@@ -122,7 +124,7 @@ if(v.p==='settings'&&me){const save=x=>run(()=>setDoc(doc(db,'users',uid),x,{mer
 <button className="btn alt" onClick={()=>go('deliveries')}>My deliveries</button>
 <button className="btn alt" onClick={()=>setSec(sec==='who'?'':'who')}>Who can call or message me</button>{sec==='who'&&<div className="form">{[['allowMsg','Who can message me privately'],['allowCall','Who can call me privately']].map(([k,t])=><fieldset key={k}><legend>{t}</legend>{[['all','Everyone'],['followers','Only people who follow me'],['none','No one']].map(([val,n])=><label className="check" key={val}><input type="radio" name={k} checked={(me[k]||'all')===val} onChange={()=>save({[k]:val})}/>{n}</label>)}</fieldset>)}<p className="muted">Customers can always call and message you from your listings.</p></div>}
 {!isAdmin&&<button className="btn alt" onClick={()=>support1(uid)}>Message YapaZed</button>}
-<button onClick={async()=>{if(await sure('Are you sure you want to log out?'))run(async()=>{await signOut(auth);home()})}}>Log out</button></div>}
+<button onClick={async()=>{if(await sure('Are you sure you want to log out?'))run(async()=>{await unregisterPush(uid);await signOut(auth);home()})}}>Log out</button></div>}
 if(v.p==='mine'){const a=listings.filter(l=>l.owner===uid);page=<><h1>My listings</h1>{a.map(l=><div className="mine-row" key={l.id}><div className="row"><img className="thumb" src={l.images[0]} alt=""/><span>{l.title}<br/><b>{K(l.price)}</b><br/><small>{l.status}{l.note&&': '+l.note}</small></span></div>
 <div className="actions"><button className="mini" onClick={()=>go('edit',{id:l.id})}>Edit</button><button className="mini" onClick={()=>run(()=>updateDoc(doc(db,'listings',l.id),{sold:!l.sold}))}>{l.sold?'Mark available':'Mark sold'}</button><button className="mini" onClick={()=>ask('listings',l)}>Delete</button></div></div>)}{!a.length&&<p className="empty">You have no listings yet.</p>}</>}
 if(v.p==='edit'){const l=listings.find(x=>x.id===v.id);page=l&&<Upload key={l.id} c={CATS.find(c=>c[0]===(l.cat==='land'?'landbuy':l.cat))} init={l} done={x=>run(async()=>{await updateDoc(doc(db,'listings',l.id),{...x,note:'',status:isAdmin?'approved':'pending'});const gone=l.images.filter(i=>!x.images.includes(i));if(gone.length)await addDoc(collection(db,'trash'),{urls:gone,at:serverTimestamp()});alert(isAdmin?'Saved.':'Saved. YapaZed will check the changes.');back()})}/>}
@@ -152,6 +154,7 @@ return <main className={v.p==='home'||v.p==='item'||v.p==='auth'?v.p:''}>
 {me?<span className="end">{isAdmin&&<button className="btn orange" onClick={()=>go('admin')}>Review ({[...listings,...posts].filter(x=>x.status==='pending').length})</button>}<button className="icon" onClick={()=>go('inbox')} aria-label={'Messages, '+unread+' unread'}>✉{unread>0&&<i className="badge">{unread>99?'99+':unread}</i>}</button><button className="icon" onClick={()=>go('settings')} aria-label="Settings">⚙</button></span>:v.p!=='auth'&&<button className="btn end" onClick={()=>go('auth')}>Log in</button>}</header>
 {me&&v.p==='home'&&<button className="hello" onClick={()=>go('profile',{id:uid})}><Av u={me}/>Hi, {me.name}</button>}
 {real&&<AllowCalls/>}
+{report&&<Report name={user(report.owner).name} close={()=>setReport(null)} send={t=>sendReport(report,t)}/>}
 {active&&<Call key={active.id} call={active} uid={uid} name={user(active.from===uid?active.to:active.from).name}/>}
 {me0&&!me0.anon&&!me0.verified&&!isAdmin&&<p className="note">Please verify your email. Check your inbox and spam folder. <button onClick={()=>run(async()=>{await auth.currentUser.reload();await auth.currentUser.getIdToken(true)})}>I have verified</button> <button onClick={()=>run(async()=>{await sendEmailVerification(auth.currentUser);alert('Sent. Check inbox and spam.')})}>Send again</button></p>}
 {page}
@@ -159,6 +162,13 @@ return <main className={v.p==='home'||v.p==='item'||v.p==='auth'?v.p:''}>
 {panel&&<div className="shade" onClick={()=>setPanel(false)}><aside onClick={e=>e.stopPropagation()}><h2>Following</h2><div className="people">{following.map(u=><button key={u.id} onClick={()=>go('profile',{id:u.id})}><Av u={u} s={64}/><b>{u.name}</b><small>{stats(u.id).f} followers<br/>{stats(u.id).h} hearts</small></button>)}</div></aside></div>}</>}
 </main>}
 
+const REASONS=['I was scammed by this seller','This seller took my money and did not deliver','This listing is fake or misleading','This seller was abusive to me']
+function Report({name,close,send}){const [t,setT]=useState(''),[busy,setBusy]=useState(false)
+return <div className="shade sheetbox" onClick={close}><form onClick={e=>e.stopPropagation()} onSubmit={async e=>{e.preventDefault();if(!t.trim())return;setBusy(true);await send(t.trim());setBusy(false)}}>
+<h2>Report {name}</h2><p className="muted">Tap a sentence or write your own, then press Send.</p>
+{REASONS.map(r=><button type="button" className="mini" key={r} onClick={()=>setT(r)}>{r}</button>)}
+<textarea rows="4" maxLength={600} value={t} onChange={e=>setT(e.target.value)} placeholder="What happened?"/>
+<div className="two"><button type="button" className="btn alt" onClick={close}>Cancel</button><button className="btn" disabled={busy||!t.trim()}>{busy?'Sending…':'Send'}</button></div></form></div>}
 function ProfileForm({me,priv,uid}){const [text,setText]=useState(priv.address||''),[place,setPlace]=useState(null)
 return <form className="form" onSubmit={e=>{e.preventDefault();if(text&&!place&&text!==priv.address)return alert('Pick your address from the suggestions.');const f=Object.fromEntries(new FormData(e.target));run(async()=>{await setDoc(doc(db,'private',uid),{phone:f.phone,address:text,...(place&&{lat:place.lat,lng:place.lon})},{merge:true});await setDoc(doc(db,'users',uid),{name:f.name,phone:f.show?f.phone:'',...(place&&{town:[...new Set([areaOf(place),townOf(place)])].filter(Boolean).join(', ')})},{merge:true});alert('Saved.')})}}>
 <label>Name<input name="name" defaultValue={me.name} required/></label><label>Phone number<input name="phone" defaultValue={priv.phone}/></label>
@@ -168,7 +178,7 @@ function Upload({c,done,init}){const [pics,setPics]=useState(init?.images||[]),[
 return <form className="form" onSubmit={e=>{e.preventDefault();if(!pics.length)return alert('Add at least one photo.');if(!place)return alert('Pick the address from the suggestions.');const f=Object.fromEntries(new FormData(e.target));done({title:f.title,price:+f.price,address:text,area:area.trim(),town:town.trim(),lat:place.lat,lng:place.lon,desc:f.desc,images:pics,info:{...Object.fromEntries(c[2].map(k=>[k,f[k]])),...(DELIVERABLE.includes(c[0])&&f.wval?{Weight:f.wval+' '+f.wunit}:{})},...(DELIVERABLE.includes(c[0])&&f.wval?{weight:{value:+f.wval,unit:f.wunit},weightKg:+f.wval/({kg:1,g:1000,l:1,ml:1000}[f.wunit])}:{})})}}>
 <h1>{c[1]}</h1><div className="slots">{pics.map((p,i)=><button type="button" key={i} onClick={()=>setPics(pics.filter((_,j)=>j!==i))}><img src={p} alt="Remove photo"/>{i?'×':'Cover ×'}</button>)}
 {pics.length<6&&<Pick multiple onPick={a=>setPics(p=>[...p,...a].slice(0,6))}><span>＋ Photo {pics.length}/6</span></Pick>}</div>
-<input name="title" placeholder="Title" defaultValue={init?.title} required/>{DELIVERABLE.includes(c[0])&&<div className="weight"><input name="wval" inputMode="numeric" pattern="[0-9]{1,2}" maxLength={2} placeholder="Weight (up to 2 digits)" defaultValue={init?.weight?.value} onInput={e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,2)}} required/><select name="wunit" defaultValue={init?.weight?.unit||'kg'}>{['kg','g','l','ml'].map(u=><option key={u}>{u}</option>)}</select></div>}<input name="price" type="number" min="1" placeholder="Price (K)" defaultValue={init?.price} required/>
+<input name="title" placeholder="Title" defaultValue={init?.title} required/>{DELIVERABLE.includes(c[0])&&<div className="weight"><input name="wval" inputMode="numeric" pattern="[0-9]{1,3}" maxLength={3} placeholder="Weight (up to 3 digits)" defaultValue={init?.weight?.value} onInput={e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,3)}} required/><select name="wunit" defaultValue={init?.weight?.unit||'kg'}>{['kg','g','l','ml'].map(u=><option key={u}>{u}</option>)}</select></div>}<input name="price" type="number" min="1" placeholder="Price (K)" defaultValue={init?.price} required/>
 <PlaceInput placeholder="Address: start typing" value={text} onText={t=>{setText(t);setPlace(null)}} onPick={r=>{setText(r.formatted);setPlace(r);setArea(areaOf(r));setTown(townOf(r))}}/>
 <input placeholder="Area, e.g. Kabwata" value={area} onChange={e=>setArea(e.target.value)} required/><input placeholder="Town, e.g. Lusaka" value={town} onChange={e=>setTown(e.target.value)} required/>
 {c[2].map(k=>OPTIONS[c[0]]?.[k]?<select key={k} name={k} required defaultValue={init?.info?.[k]||""}><option value="" disabled>{k==='For'?'Who is it for?':k}</option>{OPTIONS[c[0]][k].map(o=><option key={o}>{o}</option>)}</select>:<input key={k} name={k} placeholder={k} defaultValue={init?.info?.[k]}/>)}<textarea name="desc" rows="4" placeholder="Describe it" defaultValue={init?.desc}/><button className="btn">{init?'Save changes':'Publish'}</button></form>}
