@@ -25,7 +25,7 @@ export const canDeliver=l=>!!l&&DELIVERABLE.includes(l.cat)&&l.status==='approve
 const metres=(a,b)=>{const R=6371000,r=x=>x*Math.PI/180,dl=r(b.lat-a.lat),dg=r(b.lng-a.lng),h=Math.sin(dl/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
 export const STATUS={searching:'Looking for a delivery driver…',no_driver:'No driver found',heading_to_seller:'Driver is on the way to the seller',at_seller:'Driver has arrived at the seller',on_the_way:'Item picked up. On the way to the buyer',delivered:'Delivered',completed:'Completed',cancelled:'Cancelled'}
 const CAN_CANCEL=['searching','no_driver','heading_to_seller','at_seller']
-const PROVIDERS=[['mtn','MTN Mobile Money','#ffcc00'],['airtel','Airtel Money','#e4002b'],['zamtel','Zamtel Kwacha','#1b9e3e'],['card','Card','#5b2eff']]
+const PROVIDERS=[['mtn','MTN Mobile Money','#ffcc00'],['airtel','Airtel Money','#e4002b'],['zamtel','Zamtel Kwacha','#1b9e3e'],['card','Card','#6b7f2a']]
 
 function Stage({children,full}){
   const [top,setTop]=useState(0)
@@ -33,7 +33,35 @@ function Stage({children,full}){
   return <div className="stage" style={{top:full?0:top}}>{children}</div>}
 
 /* ---------- 1. Summary (opens at once, asks the backend for the price, route and times) ---------- */
-export function OrderFlow({listingId,uid,buyerId,priv,back,done}){
+// Call + pop-out chat on the shared summary page. Messages live on the draft and are cleared on confirm.
+function Talk({draft,uid,onCall}){
+  const [open,setOpen]=useState(false),[t,setT]=useState(''),[seen,setSeen]=useState(0),last=useRef(null)
+  const msgs=draft?.msgs||[],theirs=msgs.filter(m=>m.by!==uid).length
+  useEffect(()=>{if(!draft)return;if(last.current!==null&&theirs>last.current)playSound('inmessage');last.current=theirs},[theirs,!draft])
+  useEffect(()=>{if(open)setSeen(theirs)},[open,theirs])
+  const send=async e=>{e.preventDefault();const text=t.trim();if(!text)return;setT('');try{await post('/yz/draft/say',{draftId:draft.id,text});playSound('outmessage')}catch(x){setT(text);alert(x.message)}}
+  return <><div className="two talk"><button className="dbtn alt" onClick={onCall}>📞 Call</button>
+    <button className="dbtn alt" disabled={!draft} onClick={()=>setOpen(true)}>💬 Message{!open&&theirs>seen&&<em>{theirs-seen}</em>}</button></div>
+    {open&&<div className="dmodal" onClick={()=>setOpen(false)}><div onClick={e=>e.stopPropagation()}><b>Messages</b>
+      <div className="talklist">{msgs.map((m,i)=><p key={i} className={m.by===uid?'mine':''}>{m.text}</p>)}</div>
+      <form onSubmit={send}><input value={t} maxLength={300} onChange={e=>setT(e.target.value)} placeholder="Type a message"/><button className="dbtn">Send</button></form></div></div>}</>}
+const useDraft=id=>{const [d,setD]=useState(null);useEffect(()=>id?onSnapshot(doc(db,'deliveries',id),s=>setD(s.exists()?{id:s.id,...s.data()}:false),()=>{}):undefined,[id]);return d}
+
+/* The buyer sees the seller's summary, without control */
+export function Review({id,uid,onCall,done,back}){
+  const d=useDraft(id)
+  useEffect(()=>{if(d&&d.status==='moved')done(d.orderId)},[d&&d.status])
+  if(!d)return <Stage><div className="dsheet"><p>Loading…</p></div></Stage>
+  if(d.status!=='review')return <Stage><div className="dpanel"><p>{d.status==='moved'?'Opening your delivery…':'The seller cancelled this request.'}</p><button className="dbtn" onClick={back}>Back</button></div></Stage>
+  const {pickup:p,dropoff:o,quote:q}=d
+  return <Stage><div className="dmapfill">{p&&<MapLibreMap center={p} markers={[{id:'p',type:'pickup',lat:p.lat,lng:p.lng},...(o?[{id:'d',type:'dropoff',lat:o.lat,lng:o.lng}]:[])]} polyline={q?.encodedPolyline||undefined} fitBounds/>}</div>
+    <div className="addrbar"><button aria-label="Back" onClick={back}>✕</button><div className="addrscroll"><span>{p?.address}</span><i>→</i><span>{o?.address||'Waiting for address'}</span></div></div>
+    <div className="dpanel bottom"><h3>Payment Summary</h3>
+      {q?<><div className="drow"><span>Item price</span><b>{K(q.itemsTotal)}</b></div><div className="drow"><span>Delivery fee · {q.distanceKm} km</span><b className="purple">{K(q.deliveryFee)}</b></div><hr/><div className="drow big"><span>Total</span><b>{K(q.total)}</b></div></>:<p className="dnote">The seller is adding the address…</p>}
+      <div className="paychip static">You pay the driver in cash on delivery. Waiting for the seller to confirm.</div>
+      <Talk draft={d} uid={uid} onCall={onCall}/></div></Stage>}
+
+export function OrderFlow({listingId,uid,buyerId,priv,back,done,onCall}){
   const [l,setL]=useState(null),[drop,setDrop]=useState(null),[q,setQ]=useState(null),[err,setErr]=useState(''),[busy,setBusy]=useState(false)
   const [step,setStep]=useState('summary'),[pay,setPay]=useState(null),[edit,setEdit]=useState(false),[text,setText]=useState('')
   useEffect(()=>{getDoc(doc(db,'listings',listingId)).then(s=>setL(s.exists()?{id:s.id,...s.data()}:false))},[listingId])
@@ -48,10 +76,14 @@ export function OrderFlow({listingId,uid,buyerId,priv,back,done}){
       else{setErr(e.message);setEdit(true)}})},[l,seller])
   useEffect(()=>{if(seller&&!drop)setEdit(true)},[seller])
   const items=useMemo(()=>l?[{listingId:l.id,quantity:1}]:null,[l])
+  const [draftId,setDraftId]=useState(null),draft=useDraft(draftId)
+  // seller: share this page with the buyer, and refresh it when the address changes
+  useEffect(()=>{if(!seller||!buyerId||!items)return;post('/yz/draft',{buyerId,items,dropoff:drop||undefined}).then(r=>{setDraftId(r.draftId);if(!drop&&r.dropoff){setDrop(r.dropoff);setEdit(false)}}).catch(e=>setErr(e.message))},[seller,items,drop&&drop.lat,drop&&drop.lng])
+  const leave=()=>{if(draftId)post('/yz/draft/end',{draftId}).catch(()=>{});back()}
   useEffect(()=>{setQ(null);setPay(null);if(!items||!drop)return;setErr('');let dead=false
     post('/yz/quote',{mode,dropoff:drop,items}).then(r=>!dead&&setQ(r)).catch(e=>!dead&&setErr(e.message));return()=>{dead=true}},[items,drop&&drop.lat,drop&&drop.lng])
   const confirm=async()=>{setBusy(true);setErr('')
-    try{const j=await post('/yz/orders',{mode,buyerId:buyerId||undefined,dropoff:drop,items,paymentId:pay?.paymentId,buyerPhone:priv?.phone||''});done(j.orderId)}
+    try{const j=await post('/yz/orders',{draftId:draftId||undefined,mode,buyerId:buyerId||undefined,dropoff:drop,items,paymentId:pay?.paymentId,buyerPhone:priv?.phone||''});done(j.orderId)}
     catch(e){setErr(e.message)}setBusy(false)}
   const markers=useMemo(()=>l?[{id:'p',type:'pickup',lat:l.lat,lng:l.lng},...(drop?[{id:'d',type:'dropoff',lat:drop.lat,lng:drop.lng}]:[]),...(q&&q.driversAvailable?[{id:'v',type:'driver',lat:l.lat,lng:l.lng,vehicleIcon:q.vehicleIcon}]:[])]:[],[l,drop&&drop.lat,drop&&drop.lng,q&&q.driversAvailable,q&&q.vehicleIcon])
   if(l===null)return <Stage><div className="dsheet"><p>Loading…</p></div></Stage>
@@ -61,7 +93,7 @@ export function OrderFlow({listingId,uid,buyerId,priv,back,done}){
   const ready=!!q&&(seller||!!pay)
   return <Stage>
     <div className="dmapfill"><MapLibreMap center={pick} markers={markers} polyline={q?.encodedPolyline||undefined} pickupEta={q?q.etaPickupMin:undefined} arrivalTime={q?clock(q.arriveByMs):undefined} fitBounds/></div>
-    <div className="addrbar"><button aria-label="Back" onClick={back}>✕</button><div className="addrscroll"><span>{l.address||l.area||'Item address'}</span><i>→</i><span onClick={()=>setEdit(true)}>{drop?drop.address:'Add delivery address'}</span></div></div>
+    <div className="addrbar"><button aria-label="Back" onClick={leave}>✕</button><div className="addrscroll"><span>{l.address||l.area||'Item address'}</span><i>→</i><span onClick={()=>setEdit(true)}>{drop?drop.address:'Add delivery address'}</span></div></div>
     {edit&&<div className="dpanel top"><b>{seller?"Buyer's address":'Deliver to'}</b>
       <PlaceInput value={text} placeholder="Start typing the address" onText={setText} onPick={r=>{setDrop({lat:r.lat,lng:r.lon,address:r.formatted});setText(r.formatted);setEdit(false);setErr('')}}/>
       <button className="dbtn alt" onClick={()=>fromGps().then(p=>{setDrop(p);setEdit(false);setErr('')}).catch(e=>setErr(e.message))}>Use my current location</button>
@@ -80,6 +112,7 @@ export function OrderFlow({listingId,uid,buyerId,priv,back,done}){
       {seller?<div className="paychip static">Cash on delivery · the buyer pays the driver {q?K(q.total):''}</div>
         :<button className="paychip" disabled={!q} onClick={()=>setStep('pay')}>{pay?`Paid ✓ ${pay.label}`:'Choose how to pay'} <span>⌄</span></button>}
       <button className="dbtn" disabled={!ready||busy} onClick={confirm}>{busy?'Please wait…':'Confirm Order'}</button>
+      {seller&&<><Talk draft={draft} uid={uid} onCall={onCall}/><button className="dbtn outline red" onClick={leave}>Cancel request</button></>}
     </div></Stage>}
 
 /* ---------- 2. Payment page ---------- */
@@ -120,6 +153,8 @@ export function Delivery({id,uid,home}){
   if(d===false)return <Stage full><div className="dpage"><p className="dnote">Delivery not found.</p><button className="dbtn" onClick={home}>Home</button></div></Stage>
   if(['searching','no_driver'].includes(d.status))return <Waiting d={d} cancel={cancel} home={home}/>
   if(['heading_to_seller','at_seller','on_the_way'].includes(d.status))return <Tracking d={d} uid={uid} cancel={cancel}/>
+  if(d.status!=='cancelled'&&d.buyerId===uid||d.status!=='cancelled'&&d.sellerId!==uid){const step=!d.ratedDriver?'driver':!d.ratedSeller?'seller':null
+    if(step)return <Rate key={step} d={d} id={id} target={step} home={home}/>}
   return <Stage full><div className="dpage center">
     <h2>{d.status==='cancelled'?'Delivery cancelled':'Delivered ✓'}</h2>
     {d.status==='cancelled'&&<p className="dnote">{d.cancellationReason||''}{d.refund?` Refund: ${K(d.refund.amount)}${d.refund.fee?` (a ${K(d.refund.fee)} fee was taken)`:''}.`:''}</p>}
@@ -147,6 +182,19 @@ function Waiting({d,cancel,home}){
     {conf&&<div className="dmodal"><div><b>Cancel this delivery?</b>{d.paid?<p>You will get all your money back.</p>:null}<div className="two"><button className="dbtn alt" onClick={()=>setConf(false)}>No</button><button className="dbtn red" onClick={async()=>{setConf(false);const r=await cancel();if(r)home()}}>Yes, cancel</button></div></div></div>}
   </Stage>}
 
+function Rate({d,id,target,home}){
+  const [n,setN]=useState(0),[text,setText]=useState(''),[busy,setBusy]=useState(false),[s,setS]=useState(null)
+  useEffect(()=>target==='seller'?onSnapshot(doc(db,'users',d.sellerId),x=>setS(x.data()||{})):undefined,[])
+  const who=target==='driver'?d.driver||{}:s||{},name=who.name||(target==='driver'?'Your driver':'The seller')
+  const go=async()=>{setBusy(true);try{await post('/yz/rate',{orderId:id,target,rating:n,feedback:text})}catch(e){alert(e.message);setBusy(false)}}
+  return <Stage full><div className="dpage center rate">
+    {who.photo?<img src={who.photo} alt=""/>:<span className="face">{name[0]}</span>}
+    <h2>Rate {name}</h2><p className="dnote">{target==='driver'?'How was your driver?':'How was the seller and the item?'}</p>
+    <div className="stars">{[1,2,3,4,5].map(i=><button key={i} aria-label={i+' stars'} className={i<=n?'on':''} onClick={()=>setN(i)}>★</button>)}</div>
+    <textarea rows="3" maxLength={300} placeholder="Comment (optional)" value={text} onChange={e=>setText(e.target.value)}/>
+    <button className="dbtn" disabled={!n||busy} onClick={go}>{busy?'Sending…':'Submit rating'}</button>
+    <button className="dbtn alt" onClick={home}>Skip</button></div></Stage>}
+
 function Tracking({d,uid,cancel}){
   const {pick,drop,markers}=useMapBits(d),[open,setOpen]=useState(false),[conf,setConf]=useState(false)
   const s=d.status,pos=d.driverLocation,dr=d.driver||{}
@@ -163,8 +211,9 @@ function Tracking({d,uid,cancel}){
   const name=[dr.color,dr.brand,dr.model].filter(Boolean).join(' ')
   const it=d.items?.[0]||{}
   const seller=d.sellerId===uid
-  const canCancel=CAN_CANCEL.includes(s)
-  const fee=!seller&&d.paid&&['heading_to_seller','at_seller'].includes(s)?d.cancelFee:0
+  const late=s==='on_the_way'&&!seller&&d.paid
+  const canCancel=CAN_CANCEL.includes(s)||late
+  const fee=late?Math.round(d.total*15)/100:!seller&&d.paid&&['heading_to_seller','at_seller'].includes(s)?d.cancelFee:0
   const contact=()=>alert('Calling and messaging your driver is being connected. For now, use the number the driver shares on arrival.')
   return <Stage full>
     <div className="dmapfill"><MapLibreMap center={pick} markers={mk} polyline={lineMain||undefined} arrivalTime={clock(arrive)} driverPosition={pos?{lat:pos.lat,lng:pos.lng}:undefined} vehicleIcon={dr.vehicleIcon||d.vehicleIcon||undefined} fitBounds={!pos}/></div>
@@ -185,16 +234,16 @@ function Tracking({d,uid,cancel}){
         <h4>Payment method</h4>
         <div className="dcard pm"><div><b>{d.mode==='seller'?'Cash':'Paid'}</b><small>{d.mode==='seller'?'Pay the driver on arrival':'Held until delivered'}</small></div><b className="big">{K(d.total)}</b></div>
         {canCancel&&<><button className="dbtn outline red" onClick={()=>setConf(true)}>Cancel delivery</button>
-          {fee>0&&<p className="dnote">A driver has accepted, so cancelling now costs {K(fee)}.</p>}</>}
+          {fee>0&&<p className="dnote">{late?'Your driver already has the item. Cancelling now costs 15%: ':'A driver has accepted, so cancelling now costs '}{K(fee)}.</p>}</>}
       </div></div>
-    {conf&&<div className="dmodal"><div><b>Cancel this delivery?</b><p>{fee>0?`A driver has already accepted, so ${K(fee)} will be taken and the rest refunded.`:seller?'The buyer gets everything back.':'You will get all your money back.'}</p><div className="two"><button className="dbtn alt" onClick={()=>setConf(false)}>No</button><button className="dbtn red" onClick={async()=>{setConf(false);await cancel()}}>Yes, cancel</button></div></div></div>}
+    {conf&&<div className="dmodal"><div><b>Cancel this delivery?</b><p>{fee>0?`${late?'15% of your payment, ':''}${K(fee)} will be taken and ${K(d.total-fee)} refunded.`:seller?'The buyer gets everything back.':'You will get all your money back.'}</p><div className="two"><button className="dbtn alt" onClick={()=>setConf(false)}>No</button><button className="dbtn red" onClick={async()=>{setConf(false);await cancel()}}>Yes, cancel</button></div></div></div>}
   </Stage>}
 
 /* ---------- 4. My deliveries ---------- */
 const day=ms=>new Date(ms).toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'})
 export function MyDeliveries({uid,open}){
   const [a,setA]=useState(null)
-  useEffect(()=>onSnapshot(query(collection(db,'deliveries'),where('members','array-contains',uid)),s=>setA(s.docs.map(x=>({id:x.id,...x.data()})))),[uid])
+  useEffect(()=>onSnapshot(query(collection(db,'deliveries'),where('members','array-contains',uid)),s=>setA(s.docs.map(x=>({id:x.id,...x.data()})).filter(x=>!x.draft))),[uid])
   const ms=x=>x.createdAt?.toMillis?x.createdAt.toMillis():x.searchStartedMs||0
   const groups=useMemo(()=>{if(!a)return[];const n=new Date(),t0=new Date(n.getFullYear(),n.getMonth(),n.getDate()).getTime(),w0=t0-6*864e5,m0=new Date(n.getFullYear(),n.getMonth(),1).getTime()
     const g={'Today':[],'This week':[],'This month':[],'Earlier':[]}

@@ -9,7 +9,7 @@ import {auth,db,upload} from './firebase'
 import {CATS,OPTIONS,HINT,matches,DELIVERABLE} from './data'
 import PlaceInput,{areaOf,townOf} from './place'
 import Call,{API,AllowCalls} from './call'
-import {OrderFlow,Delivery,MyDeliveries,warmLocation,canDeliver} from './delivery'
+import {OrderFlow,Delivery,Review,MyDeliveries,warmLocation,canDeliver} from './delivery'
 import './app.css'
 const K=n=>'K'+Number(n).toLocaleString('en-US')
 const fail=e=>alert(e.code==='permission-denied'?'You are not allowed to do that. Check that the latest Firestore rules are published.':e.message)
@@ -24,7 +24,8 @@ const pub=useQ(()=>query(collection(db,name),where('status','==','approved')),[]
 const mine=useQ(()=>uid&&query(collection(db,name),where('owner','==',uid)),[uid])
 const all=useQ(()=>admin&&collection(db,name),[admin])
 return [...new Map([...pub,...mine,...all].map(x=>[x.id,x])).values()].sort((a,b)=>(b.at?.seconds||0)-(a.at?.seconds||0))}
-const Av=({u,s=40})=>u.photo?<img className="av" src={u.photo} style={{width:s,height:s}} alt={u.name}/>:<span className="av" style={{width:s,height:s}}>{u.name[0]}</span>
+const Av=({u,s=40})=><span className="avw"><Face u={u} s={s}/>{u.sellerCount?<em>★{Number(u.sellerRating).toFixed(1)}</em>:null}</span>
+const Face=({u,s})=>u.photo?<img className="av" src={u.photo} style={{width:s,height:s}} alt={u.name}/>:<span className="av" style={{width:s,height:s}}>{u.name[0]}</span>
 const Logo=()=><div className="logo"><img src="/logo.png" alt=""/>Yapa<b>Zed</b></div>
 const Pick=({onPick,children,multiple})=>{const [busy,setBusy]=useState(false);return <label className="pick">{busy?<span>Uploading…</span>:children}<input type="file" accept="image/*" multiple={multiple} disabled={busy} onChange={async e=>{const f=[...e.target.files].slice(0,6);e.target.value='';setBusy(true);try{await onPick(await Promise.all(f.map(upload)))}catch(x){fail(x)}setBusy(false)}}/></label>}
 const Say=({onSend,hint})=><form className="say" onSubmit={e=>{e.preventDefault();const t=e.target.t.value.trim();if(t){onSend(t);e.target.reset()}}}><input name="t" placeholder={hint}/><button className="btn">Send</button></form>
@@ -66,7 +67,10 @@ const dark=useDark()
 const [sort,setSort]=useState('top'),seenUnread=useRef(null),unreadNow=inbox.reduce((s,c)=>s+c.n,0)
 useEffect(()=>{if(seenUnread.current!==null&&unreadNow>seenUnread.current.n&&Date.now()-seenUnread.current.t>2500)playSound('inmessage');seenUnread.current={n:unreadNow,t:seenUnread.current?.t||Date.now()}},[unreadNow])
 useEffect(()=>{if(real)registerPush(uid)},[uid,real])
-const sorted=a=>sort==='top'?rank(a):[...a].sort((x,y)=>x.sold-y.sold||(sort==='low'?x.price-y.price:sort==='high'?y.price-x.price:sort==='new'?ms(y.at)-ms(x.at):ms(x.at)-ms(y.at)))
+const stars=l=>user(l.owner).sellerRating||0
+const sorted=a=>sort==='top'?rank(a):!['low','high'].includes(sort)?[...a].sort((x,y)=>x.sold-y.sold||stars(y)-stars(x)||ms(y.at)-ms(x.at)):[...a].sort((x,y)=>x.sold-y.sold||(sort==='low'?x.price-y.price:sort==='high'?y.price-x.price:sort==='new'?ms(y.at)-ms(x.at):ms(x.at)-ms(y.at)))
+useEffect(()=>{if(!real)return;return onSnapshot(query(collection(db,'deliveries'),where('members','array-contains',uid)),s=>s.docChanges().forEach(c=>{const x=c.doc.data()
+if(x.status==='review'&&x.buyerId===uid&&Date.now()-x.openedMs<600000)setStack(st=>st.some(p=>p.p==='review'&&p.id===c.doc.id)?st:[...st,{p:'review',id:c.doc.id,other:x.sellerId,listing:x.listingId}])}),()=>{})},[uid,real])
 const go=(p,x)=>{setPanel(false);setStack(s=>[...s,{p,...x}]);scrollTo(0,0)},back=()=>setStack(s=>s.slice(0,-1)),home=()=>setStack([{p:'home'}])
 const need=f=>!me?go('auth'):f()
 const liked=id=>priv.liked?.includes(id)
@@ -113,8 +117,9 @@ if(v.p==='item'){const l=listings.find(x=>x.id===v.id);if(!l)page=<p className="
 {l.owner!==uid&&<div className="two"><button className="btn" onClick={()=>dm(l.owner,l)}>Message owner</button><button className="btn alt" onClick={()=>call(l.owner,l.id)}>Free app call</button>{canDeliver(l)&&<button className="btn" onClick={()=>need(()=>go('orderDelivery',{listingId:l.id}))}>Order delivery</button>}{o.phone&&<a className="btn alt" href={'tel:'+o.phone.replace(/ /g,'')}>Call phone</a>}</div>}</div></>}}
 if(v.p==='auth')page=<Auth done={home}/>
 if(v.p==='deliveries'&&me)page=<MyDeliveries uid={uid} open={id=>go('delivery',{id})}/>
+if(v.p==='review'&&me)page=<Review key={v.id} id={v.id} uid={uid} back={back} onCall={()=>call(v.other,v.listing)} done={id=>setStack(st=>[...st.slice(0,-1),{p:'delivery',id}])}/>
 if(v.p==='delivery'&&me)page=<Delivery key={v.id} id={v.id} uid={uid} home={home}/>
-if(v.p==='orderDelivery'&&me)page=<OrderFlow key={v.listingId} listingId={v.listingId} uid={uid} buyerId={v.buyerId} priv={priv} back={back} done={id=>setStack(st=>[...st.slice(0,-1),{p:'delivery',id}])}/>
+if(v.p==='orderDelivery'&&me)page=<OrderFlow key={v.listingId} listingId={v.listingId} uid={uid} buyerId={v.buyerId} onCall={()=>call(v.buyerId,v.listingId)} priv={priv} back={back} done={id=>setStack(st=>[...st.slice(0,-1),{p:'delivery',id}])}/>
 if(v.p==='settings'&&me){const save=x=>run(()=>setDoc(doc(db,'users',uid),x,{merge:true}));page=<div className="form">
 <h1>Settings</h1>{me.blocked&&<p className="note">This account has been removed by YapaZed.</p>}
 <label className="switch"><span>🌙 Dark mode<small>Turns on by itself in the evening, off in the morning</small></span><input type="checkbox" checked={dark} onChange={e=>setDark(e.target.checked)}/></label>
@@ -139,7 +144,7 @@ if(v.p==='admin'&&isAdmin){const wait=[...listings.filter(x=>x.status==='pending
 <h2>Photos to remove from Cloudinary</h2>{trash.map(t=><div className="row" key={t.id}><span>{t.urls.map(x=><a key={x} href={x} target="_blank" rel="noreferrer">{x.split('/').pop()} </a>)}</span><button onClick={()=>run(()=>deleteDoc(doc(db,'trash',t.id)))}>Done</button></div>)}</>}
 if(v.p==='inbox'){const all=inbox.filter(c=>c.last);page=<><h1>Messages</h1>{all.map(c=><button className={'thread'+(c.n?' new':'')} key={c.id} onClick={()=>go('chat',{cid:c.id,members:c.members})}><Av u={user(c.other)} s={48}/>
 <span><b>Message from {user(c.other).name}</b><em>{c.lastBy===c.mk&&'You: '}{c.last}</em></span><small>{when(c.lastAt)}{c.n>0&&<i>{c.n}</i>}</small></button>)}{!all.length&&<p className="empty">No messages yet.</p>}</>}
-if(v.p==='chat'){const mk=v.members.includes(uid)?uid:'admin',other=v.members.find(m=>m!==mk);page=<Chat onAbout={mk==='admin'?openAbout:null} onDelivery={v.listing&&mk!=='admin'&&canDeliver(listings.find(x=>x.id===v.listing))?()=>go('orderDelivery',{listingId:v.listing,buyerId:other}):null} key={v.cid} cid={v.cid} members={v.members} about={v.about} listing={v.listing} uid={uid} mk={mk} other={other} o={user(other)} info={inbox.find(c=>c.id===v.cid)}/>}
+if(v.p==='chat'){const mk=v.members.includes(uid)?uid:'admin',other=v.members.find(m=>m!==mk);page=<Chat seller={listings.find(x=>x.id===v.listing)?.owner===uid} onAbout={mk==='admin'?openAbout:null} onDelivery={v.listing&&mk!=='admin'&&canDeliver(listings.find(x=>x.id===v.listing))?()=>go('orderDelivery',{listingId:v.listing,buyerId:other}):null} key={v.cid} cid={v.cid} members={v.members} about={v.about} listing={v.listing} uid={uid} mk={mk} other={other} o={user(other)} info={inbox.find(c=>c.id===v.cid)}/>}
 if(v.p==='upload')page=!v.cat?<><h1>What are you listing?</h1><div className="tiles">{CATS.map(([id,n])=><button key={id} onClick={()=>go('upload',{cat:id})}><img src={'/img/c_'+id+'.jpg'} alt=""/>{n}</button>)}</div></>:<Upload key={v.cat} c={CATS.find(c=>c[0]===v.cat)} done={x=>run(async()=>{await addDoc(collection(db,'listings'),{...x,owner:uid,likes:0,sold:false,status:isAdmin?'approved':'pending',cat:v.cat,at:serverTimestamp()});alert(isAdmin?'Published.':'Sent for approval. It appears once YapaZed accepts it.');home()})}/>
 if(v.p==='profile'){const o={...user(v.id),id:v.id},s=stats(o.id),mine=o.id===uid,feed=posts.filter(p=>p.owner===o.id&&(p.status==='approved'||mine||isAdmin)),on=following.some(x=>x.id===o.id),f=doc(db,'follows',uid+'_'+o.id);page=<>
 <div className="head"><Av u={o} s={96}/><div><h1>{o.name}</h1>{o.flagged&&<p className="flag">⚑ Flagged account. Take care.</p>}<p>{o.town}</p><p><b>{s.f}</b> followers <b>{s.h}</b> hearts</p></div>{!mine&&<div className="contact"><button onClick={()=>call(o.id)} aria-label="Call">✆</button><button onClick={()=>dm(o.id)} aria-label="Message">✉</button></div>}</div>
@@ -212,13 +217,13 @@ return <div className="auth" key={mode}><img className="hero" src="/img/hero.jpg
 <p className="foot">{mode==='login'?'🔒 Your data is safe with us':'MORE POSSIBILITIES. ALL IN ONE APP.'}</p></div>}
 const ICONS={user:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.800-3.600-5-8-5z',add:'M10 12a4.500 4.500 0 1 0 0-9 4.500 4.500 0 0 0 0 9zm0 2c-4.400 0-8 2.200-8 5v2h16v-2c0-2.800-3.600-5-8-5zm9-7h2v2h2v2h-2v2h-2v-2h-2V9h2z',mail:'M3 5h18v2l-9 6-9-6zm0 4.500 9 6 9-6V19H3z',lock:'M7 10V7a5 5 0 0 1 10 0v3h2v11H5V10zm2 0h6V7a3 3 0 0 0-6 0z',eye:'M12 5c5 0 9 4 10 7-1 3-5 7-10 7S3 15 2 12c1-3 5-7 10-7zm0 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z'}
 const Ic=({n})=><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d={ICONS[n]}/></svg>
-function Chat({onAbout,onDelivery,cid,members,about,listing,uid,mk,other,o,info}){const [ready,setReady]=useState(false),[ctx,setCtx]=useState(about),end=useRef()
+function Chat({seller,onAbout,onDelivery,cid,members,about,listing,uid,mk,other,o,info}){const [ready,setReady]=useState(false),[ctx,setCtx]=useState(about),end=useRef()
 useEffect(()=>{setDoc(doc(db,'chats',cid),{members,...(listing&&{listing})},{merge:true}).then(()=>setReady(true)).catch(fail)},[cid])
 const m=useQ(()=>ready&&query(collection(db,'chats',cid,'messages'),orderBy('at')),[cid,ready])
 useEffect(()=>{end.current?.scrollIntoView({block:'end'})},[m.length])
 useEffect(()=>{const read=()=>{if(info?.n&&document.visibilityState==='visible')updateDoc(doc(db,'chats',cid),{['unread.'+mk]:0,['seen.'+mk]:serverTimestamp()}).catch(()=>{})};read();document.addEventListener('visibilitychange',read);return()=>document.removeEventListener('visibilitychange',read)},[info?.n])
 const tick=x=>x.pending?['🕓','Sending']:ms(info?.seen?.[other])>=ms(x.at)?['✓✓','Read']:ms(info?.delivered?.[other])>=ms(x.at)?['✓✓','Delivered']:['✓','Sent']
-return <><div className="row chathead"><Av u={o} s={44}/><b>{o.name}</b>{onDelivery&&<button className="btn alt" onClick={onDelivery}>Delivery</button>}</div>
+return <><div className="row chathead"><Av u={o} s={44}/><b>{o.name}</b>{onDelivery&&<button className="btn alt ride" onClick={onDelivery}>{seller?'🛵 Request ride':'Delivery'}</button>}</div>
 {m.map(x=>{const mine=mk==='admin'?x.by!==other:x.by===uid,[t,label]=tick(x);return <div key={x.id} className={'msg'+(mine?' mine':'')}>{x.about&&<div className="about" role={onAbout?'button':undefined} tabIndex={onAbout?0:undefined} style={onAbout&&{cursor:'pointer'}} onClick={()=>onAbout?.(x.about)}><img src={x.about.img} alt=""/><span>{x.about.title}<br/><b>{K(x.about.price)}</b>{onAbout&&<><br/><u>View listing ›</u></>}</span></div>}{x.text}<small>{when(x.at)}{mine&&<span className={label==='Read'?'read':''}> {t} {label}</span>}</small></div>})}
 <div ref={end}/>{ctx&&<p className="note">Asking about: {ctx.title}</p>}
 <Say hint="Write a message" onSend={text=>{setCtx(null);send(cid,uid,mk,other,text,ctx).catch(e=>alert(e.code==='permission-denied'?o.name+' is not accepting messages from you.':e.message))}}/></>}

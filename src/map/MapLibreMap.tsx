@@ -189,7 +189,7 @@ const createMarkerElement = (type: MapMarker['type'], label?: string): HTMLEleme
         <div class="marker-drop-in" style="
           width: 32px;
           height: 32px;
-          background: #5B2EFF;
+          background: #6b7f2a;
           border: 3px solid white;
           border-radius: 50%;
           box-shadow: 0 2px 8px rgba(91, 46, 255, 0.4);
@@ -214,7 +214,7 @@ const createMarkerElement = (type: MapMarker['type'], label?: string): HTMLEleme
           <div style="
             width: 36px;
             height: 36px;
-            background: #5B2EFF;
+            background: #6b7f2a;
             border: 3px solid white;
             border-radius: 8px 8px 8px 0;
             transform: rotate(-45deg);
@@ -240,7 +240,7 @@ const createMarkerElement = (type: MapMarker['type'], label?: string): HTMLEleme
         <div class="marker-drop-in" style="
           width: 24px;
           height: 24px;
-          background: #5B2EFF;
+          background: #6b7f2a;
           border: 2px solid white;
           border-radius: 50%;
           box-shadow: 0 2px 6px rgba(91, 46, 255, 0.3);
@@ -282,7 +282,7 @@ const createMarkerElement = (type: MapMarker['type'], label?: string): HTMLEleme
         <div class="marker-animate-in" style="
           width: 18px;
           height: 18px;
-          background: #5B2EFF;
+          background: #6b7f2a;
           border: 3px solid white;
           border-radius: 50%;
           box-shadow: 0 2px 8px rgba(91, 46, 255, 0.5);
@@ -331,7 +331,7 @@ const createEtaBubble = (eta: number): HTMLElement => {
     <div class="marker-drop-in" style="
       width: 56px;
       height: 56px;
-      background: #5B2EFF;
+      background: #6b7f2a;
       border: 3px solid white;
       border-radius: 50%;
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
@@ -354,7 +354,7 @@ const createArrivalCard = (arrivalTime: string): HTMLElement => {
   const el = document.createElement('div');
   el.innerHTML = `
     <div class="marker-drop-in" style="
-      background: #5B2EFF;
+      background: #6b7f2a;
       padding: 6px 14px;
       border-radius: 9999px;
       box-shadow: 0 4px 12px rgba(91, 46, 255, 0.35);
@@ -372,7 +372,7 @@ const createArrivalCard = (arrivalTime: string): HTMLElement => {
         width: 0; height: 0;
         border-left: 5px solid transparent;
         border-right: 5px solid transparent;
-        border-top: 5px solid #5B2EFF;
+        border-top: 5px solid #6b7f2a;
       "></div>
     </div>
   `;
@@ -486,7 +486,7 @@ export const MapLibreMap: React.FC<MapLibreMapProps> = ({
     try {
       map.current = new maplibregl.Map({
         container: mapContainer.current,
-        style: 'https://tiles.openfreemap.org/styles/liberty',
+        style: { version: 8, sources: { osm: { type: 'raster', tiles: ['a','b','c'].map(s => `https://${s}.tile.openstreetmap.org/{z}/{x}/{y}.png`), tileSize: 256 } }, layers: [{ id: 'osm', type: 'raster', source: 'osm' }] },
         center: [center.lng, center.lat],
         zoom: zoom,
         attributionControl: false
@@ -714,7 +714,7 @@ export const MapLibreMap: React.FC<MapLibreMapProps> = ({
           type: 'line',
           source: 'route',
           layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#5B2EFF', 'line-width': 5, 'line-opacity': 0.8 },
+          paint: { 'line-color': '#6b7f2a', 'line-width': 5, 'line-opacity': 0.8 },
         });
       }
 
@@ -1013,7 +1013,7 @@ export const MapLibreMap: React.FC<MapLibreMapProps> = ({
         </div>
       )}
       <div style={{ position: 'absolute', bottom: 4, left: 4, zIndex: 20, borderRadius: 4, background: 'rgba(255,255,255,.85)', padding: '2px 6px', fontSize: 9, color: '#374151' }}>
-        © OpenFreeMap © OpenMapTiles Data from OpenStreetMap
+        © OpenStreetMap contributors
       </div>
     </div>
   );

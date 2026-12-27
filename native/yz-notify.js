@@ -16,6 +16,7 @@ module.exports = function (admin) {
     return r.successCount;
   }
 
+  global.yzPush = push;
   async function pushAdmins(type, tag, title, body) {
     const admins = await db.collection("admin").get();
     for (const a of admins.docs) await push(a.id, type, tag, title, body);
