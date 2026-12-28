@@ -654,6 +654,7 @@ export const MapLibreMap: React.FC<MapLibreMapProps> = ({
     if (!m) return;
     const src = m.getSource('route') as maplibregl.GeoJSONSource | undefined;
     if (!src) return;
+    lineRef.current = coords;
     src.setData(
       coords.length >= 2
         ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } }
@@ -661,23 +662,21 @@ export const MapLibreMap: React.FC<MapLibreMapProps> = ({
     );
   };
 
+  const lineRef = useRef<[number, number][]>([]);
   useEffect(() => {
     const m = map.current;
-    if (!m || !isMapLoaded || !encodedPolyline) return;
-    const pts = polyline.decode(encodedPolyline).map(([a, b]) => [b, a] as [number, number]);
+    if (!m || !isMapLoaded) return;
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg'), line = document.createElementNS(ns, 'polyline');
     svg.setAttribute('style', 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:hidden');
     for (const [k, v] of Object.entries({ fill: 'none', stroke: '#6b7f2a', 'stroke-width': '5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) line.setAttribute(k, v);
     svg.appendChild(line);
-    const draw = () => line.setAttribute('points', pts.map((p) => { const q = m.project(p); return `${q.x},${q.y}`; }).join(' '));
-    const timer = window.setTimeout(() => {
-      if (m.getSource('route') && m.isSourceLoaded('route')) return;
-      m.getCanvasContainer().insertBefore(svg, m.getCanvas().nextSibling);
-      draw(); m.on('move', draw); m.on('resize', draw);
-    }, 2500);
-    return () => { window.clearTimeout(timer); m.off('move', draw); m.off('resize', draw); svg.remove(); };
-  }, [encodedPolyline, isMapLoaded]);
+    m.getCanvasContainer().insertBefore(svg, m.getCanvas().nextSibling);
+    const draw = () => line.setAttribute('points', !m.getSource('route') || lineRef.current.length < 2 ? '' :
+      lineRef.current.map((p) => { const q = m.project(p); return `${q.x},${q.y}`; }).join(' '));
+    m.on('render', draw); m.triggerRepaint();
+    return () => { m.off('render', draw); svg.remove(); };
+  }, [isMapLoaded]);
 
   // Update polyline (in place; never throws; re-frames the camera only when the route changes).
   // The page now passes the FULL route; the vehicle code below trims it from the vehicle forward.
@@ -721,6 +720,7 @@ export const MapLibreMap: React.FC<MapLibreMapProps> = ({
         geometry: { type: 'LineString' as const, coordinates: sliceFrom(route, startS) },
       };
 
+      lineRef.current = feature.geometry.coordinates as [number, number][];
       const existing = m.getSource('route') as maplibregl.GeoJSONSource | undefined;
       if (existing && m.getLayer('route-line')) {
         existing.setData(feature);
@@ -733,7 +733,7 @@ export const MapLibreMap: React.FC<MapLibreMapProps> = ({
           type: 'line',
           source: 'route',
           layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#6b7f2a', 'line-width': 5, 'line-opacity': 0.8 },
+          paint: { 'line-color': '#6b7f2a', 'line-width': 5, 'line-opacity': 0 },
         });
       }
 

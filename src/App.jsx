@@ -117,7 +117,7 @@ if(v.p==='item'){const l=listings.find(x=>x.id===v.id);if(!l)page=<p className="
 {l.owner!==uid&&<div className="two"><button className="btn" onClick={()=>dm(l.owner,l)}>Message owner</button><button className="btn alt" onClick={()=>call(l.owner,l.id)}>Free app call</button>{canDeliver(l)&&<button className="btn" onClick={()=>need(()=>go('orderDelivery',{listingId:l.id}))}>Order delivery</button>}{o.phone&&<a className="btn alt" href={'tel:'+o.phone.replace(/ /g,'')}>Call phone</a>}</div>}</div></>}}
 if(v.p==='auth')page=<Auth done={home}/>
 if(v.p==='deliveries'&&me)page=<MyDeliveries uid={uid} open={id=>go('delivery',{id})}/>
-if(v.p==='review'&&me)page=<Review key={v.id} id={v.id} uid={uid} back={back} onCall={()=>call(v.other,v.listing)} done={id=>setStack(st=>[...st.slice(0,-1),{p:'delivery',id}])}/>
+if(v.p==='review'&&me)page=<Review key={v.id} id={v.id} uid={uid} back={home} onCall={()=>call(v.other,v.listing)} done={id=>setStack(st=>[...st.slice(0,-1),{p:'delivery',id}])}/>
 if(v.p==='delivery'&&me)page=<Delivery key={v.id} id={v.id} uid={uid} home={home}/>
 if(v.p==='orderDelivery'&&me)page=<OrderFlow key={v.listingId} listingId={v.listingId} uid={uid} buyerId={v.buyerId} onCall={()=>call(v.buyerId,v.listingId)} priv={priv} back={back} done={id=>setStack(st=>[...st.slice(0,-1),{p:'delivery',id}])}/>
 if(v.p==='settings'&&me){const save=x=>run(()=>setDoc(doc(db,'users',uid),x,{merge:true}));page=<div className="form">

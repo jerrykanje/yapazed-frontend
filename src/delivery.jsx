@@ -1,3 +1,4 @@
+import maplibregl from 'maplibre-gl'
 import React,{useState,useEffect,useRef,useMemo} from 'react'
 import {doc,getDoc,setDoc,onSnapshot,query,collection,where} from 'firebase/firestore'
 import {auth,db} from './firebase'
@@ -50,19 +51,30 @@ const useDraft=id=>{const [d,setD]=useState(null);useEffect(()=>id?onSnapshot(do
 /* The buyer sees the seller's summary, without control */
 export function Review({id,uid,onCall,done,back}){
   const d=useDraft(id)
-  useEffect(()=>{if(d&&d.status==='moved')done(d.orderId)},[d&&d.status])
+  useEffect(()=>{if(d&&d.status==='moved')done(d.orderId);if(d&&d.status==='cancelled'){alert('The seller cancelled this request.');back()}},[d&&d.status])
   if(!d)return <Stage><div className="dsheet"><p>Loading…</p></div></Stage>
   if(d.status!=='review')return <Stage><div className="dpanel"><p>{d.status==='moved'?'Opening your delivery…':'The seller cancelled this request.'}</p><button className="dbtn" onClick={back}>Back</button></div></Stage>
   const {pickup:p,dropoff:o,quote:q}=d
-  return <Stage><div className="dmapfill">{p&&<MapLibreMap center={p} markers={[{id:'p',type:'pickup',lat:p.lat,lng:p.lng},...(o?[{id:'d',type:'dropoff',lat:o.lat,lng:o.lng}]:[])]} polyline={q?.encodedPolyline||undefined} fitBounds/>}</div>
+  return <Stage><div className="dmapfill">{p&&<MapLibreMap center={p} markers={[{id:'p',type:'pickup',lat:p.lat,lng:p.lng},...(o?[{id:'d',type:'dropoff',lat:o.lat,lng:o.lng}]:[])]} polyline={q?.encodedPolyline||undefined} pickupEta={q?.etaPickupMin} arrivalTime={q?.arriveByMs?clock(q.arriveByMs):undefined} fitBounds/>}</div>
     <div className="addrbar"><button aria-label="Back" onClick={back}>✕</button><div className="addrscroll"><span>{p?.address}</span><i>→</i><span>{o?.address||'Waiting for address'}</span></div></div>
     <div className="dpanel bottom"><h3>Payment Summary</h3>
       {q?<><div className="drow"><span>Item price</span><b>{K(q.itemsTotal)}</b></div><div className="drow"><span>Delivery fee · {q.distanceKm} km</span><b className="purple">{K(q.deliveryFee)}</b></div><hr/><div className="drow big"><span>Total</span><b>{K(q.total)}</b></div></>:<p className="dnote">The seller is adding the address…</p>}
       <div className="paychip static">You pay the driver in cash on delivery. Waiting for the seller to confirm.</div>
       <Talk draft={d} uid={uid} onCall={onCall}/></div></Stage>}
 
+function Picker({title,start,onCancel,onPick}){
+  const box=useRef(null),[up,setUp]=useState(false),[pt,setPt]=useState(start),n=useRef(0)
+  useEffect(()=>{const m=new maplibregl.Map({container:box.current,center:[start.lng,start.lat],zoom:16,style:{version:8,sources:{o:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256}},layers:[{id:'o',type:'raster',source:'o'}]}})
+    m.on('movestart',()=>{n.current++;setUp(true);setPt(null)})
+    m.on('moveend',async()=>{setUp(false);const k=++n.current,c=m.getCenter(),p={lat:c.lat,lng:c.lng};let address='Pinned location'
+      try{const r=await post('/yz/reverse',p);if(r.address)address=r.address}catch(e){}
+      if(k===n.current)setPt({...p,address})})
+    return()=>{n.current++;m.remove()}},[])
+  return <div className="picker"><div className="pickmap" ref={box}/><div className={'pin'+(up?' up':'')}><i/><b/></div><div className="shadowdot"/>
+    <div className="pickcard"><b>{title}</b><p>{up?'Move the map…':pt?pt.address:'Finding the address…'}</p><div className="two"><button className="dbtn alt" onClick={onCancel}>Cancel</button><button className="dbtn" disabled={!pt} onClick={()=>onPick(pt)}>Confirm</button></div></div></div>}
+
 export function OrderFlow({listingId,uid,buyerId,priv,back,done,onCall}){
-  const [l,setL]=useState(null),[drop,setDrop]=useState(null),[q,setQ]=useState(null),[err,setErr]=useState(''),[busy,setBusy]=useState(false)
+  const [from,setFrom]=useState(null),[picking,setPicking]=useState(''),[l,setL]=useState(null),[drop,setDrop]=useState(null),[q,setQ]=useState(null),[err,setErr]=useState(''),[busy,setBusy]=useState(false)
   const [step,setStep]=useState('summary'),[pay,setPay]=useState(null),[edit,setEdit]=useState(false),[text,setText]=useState('')
   useEffect(()=>{getDoc(doc(db,'listings',listingId)).then(s=>setL(s.exists()?{id:s.id,...s.data()}:false))},[listingId])
   const seller=!!l&&l.owner===uid,mode=seller?'seller':'buyer'
@@ -78,22 +90,23 @@ export function OrderFlow({listingId,uid,buyerId,priv,back,done,onCall}){
   const items=useMemo(()=>l?[{listingId:l.id,quantity:1}]:null,[l])
   const [draftId,setDraftId]=useState(null),draft=useDraft(draftId)
   // seller: share this page with the buyer, and refresh it when the address changes
-  useEffect(()=>{if(!seller||!buyerId||!items)return;post('/yz/draft',{buyerId,items,dropoff:drop||undefined}).then(r=>{setDraftId(r.draftId);if(!drop&&r.dropoff){setDrop(r.dropoff);setEdit(false)}}).catch(e=>setErr(e.message))},[seller,items,drop&&drop.lat,drop&&drop.lng])
+  useEffect(()=>{if(!seller||!buyerId||!items)return;post('/yz/draft',{buyerId,items,pickup:from||undefined,dropoff:drop||undefined}).then(r=>{setDraftId(r.draftId);if(!drop&&r.dropoff){setDrop(r.dropoff);setEdit(false)}}).catch(e=>setErr(e.message))},[seller,items,from,drop&&drop.lat,drop&&drop.lng])
   const leave=()=>{if(draftId)post('/yz/draft/end',{draftId}).catch(()=>{});back()}
   useEffect(()=>{setQ(null);setPay(null);if(!items||!drop)return;setErr('');let dead=false
-    post('/yz/quote',{mode,dropoff:drop,items}).then(r=>!dead&&setQ(r)).catch(e=>!dead&&setErr(e.message));return()=>{dead=true}},[items,drop&&drop.lat,drop&&drop.lng])
+    post('/yz/quote',{mode,pickup:from||undefined,dropoff:drop,items}).then(r=>!dead&&setQ(r)).catch(e=>!dead&&setErr(e.message));return()=>{dead=true}},[items,from,drop&&drop.lat,drop&&drop.lng])
   const confirm=async()=>{setBusy(true);setErr('')
-    try{const j=await post('/yz/orders',{draftId:draftId||undefined,mode,buyerId:buyerId||undefined,dropoff:drop,items,paymentId:pay?.paymentId,buyerPhone:priv?.phone||''});done(j.orderId)}
+    try{const j=await post('/yz/orders',{draftId:draftId||undefined,mode,buyerId:buyerId||undefined,pickup:from||undefined,dropoff:drop,items,paymentId:pay?.paymentId,buyerPhone:priv?.phone||''});done(j.orderId)}
     catch(e){setErr(e.message)}setBusy(false)}
-  const markers=useMemo(()=>l?[{id:'p',type:'pickup',lat:l.lat,lng:l.lng},...(drop?[{id:'d',type:'dropoff',lat:drop.lat,lng:drop.lng}]:[]),...(q&&q.driversAvailable?[{id:'v',type:'driver',lat:l.lat,lng:l.lng,vehicleIcon:q.vehicleIcon}]:[])]:[],[l,drop&&drop.lat,drop&&drop.lng,q&&q.driversAvailable,q&&q.vehicleIcon])
+  const markers=useMemo(()=>l?[{id:'p',type:'pickup',lat:(from||l).lat,lng:(from||l).lng},...(drop?[{id:'d',type:'dropoff',lat:drop.lat,lng:drop.lng}]:[]),...(q&&q.driversAvailable?[{id:'v',type:'driver',lat:(from||l).lat,lng:(from||l).lng,vehicleIcon:q.vehicleIcon}]:[])]:[],[l,from,drop&&drop.lat,drop&&drop.lng,q&&q.driversAvailable,q&&q.vehicleIcon])
   if(l===null)return <Stage><div className="dsheet"><p>Loading…</p></div></Stage>
   if(l===false||!canDeliver(l))return <Stage><div className="dpanel"><p>This item cannot be delivered.</p><button className="dbtn" onClick={back}>Back</button></div></Stage>
-  if(step==='pay')return <PayPage q={q} items={items} drop={drop} priv={priv} uid={uid} onBack={()=>setStep('summary')} onPaid={p=>{setPay(p);setStep('summary')}}/>
-  const pick={lat:l.lat,lng:l.lng}
+  if(step==='pay')return <PayPage q={q} items={items} drop={drop} from={from} priv={priv} uid={uid} onBack={()=>setStep('summary')} onPaid={p=>{setPay(p);setStep('summary')}}/>
+  const pick={lat:(from||l).lat,lng:(from||l).lng},fromText=from?.address||l.address||l.area||'Item address'
   const ready=!!q&&(seller||!!pay)
   return <Stage>
-    <div className="dmapfill"><MapLibreMap center={pick} markers={markers} polyline={q?.encodedPolyline||undefined} pickupEta={q?q.etaPickupMin:undefined} arrivalTime={q?clock(q.arriveByMs):undefined} fitBounds/></div>
-    <div className="addrbar"><button aria-label="Back" onClick={leave}>✕</button><div className="addrscroll"><span>{l.address||l.area||'Item address'}</span><i>→</i><span onClick={()=>setEdit(true)}>{drop?drop.address:'Add delivery address'}</span></div></div>
+    <div className="dmapfill"><MapLibreMap center={pick} markers={markers} polyline={q?.encodedPolyline||undefined} pickupEta={q?q.etaPickupMin:undefined} arrivalTime={q?clock(q.arriveByMs):undefined} onEtaBubbleClick={seller?()=>setPicking('pickup'):undefined} onArrivalCardClick={()=>setPicking('dropoff')} fitBounds/></div>
+    {picking&&<Picker title={picking==='pickup'?'Set pickup':'Set destination'} start={picking==='pickup'?pick:drop||pick} onCancel={()=>setPicking('')} onPick={p=>{(picking==='pickup'?setFrom:setDrop)(p);setPicking('');setEdit(false)}}/>}
+    <div className="addrbar"><button aria-label="Back" onClick={leave}>✕</button><div className="addrscroll"><span onClick={()=>seller&&setPicking('pickup')}>{fromText}</span><i>→</i><span onClick={()=>drop?setPicking('dropoff'):setEdit(true)}>{drop?drop.address:'Add delivery address'}</span></div></div>
     {edit&&<div className="dpanel top"><b>{seller?"Buyer's address":'Deliver to'}</b>
       <PlaceInput value={text} placeholder="Start typing the address" onText={setText} onPick={r=>{setDrop({lat:r.lat,lng:r.lon,address:r.formatted});setText(r.formatted);setEdit(false);setErr('')}}/>
       <button className="dbtn alt" onClick={()=>fromGps().then(p=>{setDrop(p);setEdit(false);setErr('')}).catch(e=>setErr(e.message))}>Use my current location</button>
@@ -116,11 +129,11 @@ export function OrderFlow({listingId,uid,buyerId,priv,back,done,onCall}){
     </div></Stage>}
 
 /* ---------- 2. Payment page ---------- */
-function PayPage({q,items,drop,priv,uid,onBack,onPaid}){
+function PayPage({from,q,items,drop,priv,uid,onBack,onPaid}){
   const [prov,setProv]=useState(null),[phone,setPhone]=useState(''),[useSaved,setUseSaved]=useState(null),[state,setState]=useState('pick'),[msg,setMsg]=useState(''),[ask,setAsk]=useState(null)
   const saved=priv?.phone||''
   const go=async(number)=>{setState('wait');setMsg('')
-    try{const r=await post('/yz/pay',{provider:prov[0],phone:number,items,dropoff:drop});setState('ok')
+    try{const r=await post('/yz/pay',{provider:prov[0],phone:number,items,pickup:from||undefined,dropoff:drop});setState('ok')
       const label=prov[1];const finish=()=>onPaid({paymentId:r.paymentId,label})
       if(number&&number!==saved)setAsk({number,finish});else finish()}
     catch(e){setState('fail');setMsg(e.message)}}
