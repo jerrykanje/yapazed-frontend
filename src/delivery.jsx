@@ -1,3 +1,4 @@
+import {resolveVehicleIconName} from './map/vehicleIconHelper'
 import maplibregl from 'maplibre-gl'
 import React,{useState,useEffect,useRef,useMemo} from 'react'
 import {doc,getDoc,setDoc,onSnapshot,query,collection,where} from 'firebase/firestore'
@@ -219,7 +220,9 @@ function Tracking({d,uid,cancel}){
     const total=Math.max(1,metres(pick,drop));return Math.max(1,Math.round(d.durationMinutes*Math.min(1,metres(pos,drop)/total)))},[pos&&pos.lat,pos&&pos.lng,s])
   const lineMain=s==='on_the_way'?d.encodedPolyline:(d.pickupPolyline||d.encodedPolyline)
   const arrive=Date.now()+(s==='on_the_way'?mins:mins+d.durationMinutes)*60000
-  const mk=useMemo(()=>toSeller?[markers[0]]:[markers[1]],[toSeller,markers])
+  // the driver's own vehicle picture (type + colour); it is animated along the route by the map
+  const icon=dr.vehicleIcon||(dr.vehicleType?resolveVehicleIconName({type:dr.vehicleType,color:dr.color}):d.vehicleIcon||'acarb')
+  const mk=useMemo(()=>[toSeller?markers[0]:markers[1],...(pos?[{id:'driver',type:'driver',lat:pos.lat,lng:pos.lng,vehicleIcon:icon}]:[])],[toSeller,markers,pos&&pos.lat,pos&&pos.lng,icon])
   const title=s==='at_seller'?'Your driver is at the seller':s==='on_the_way'?`${mins} min${mins===1?'':'s'} to you`:`${mins} min${mins===1?'':'s'} away`
   const name=[dr.color,dr.brand,dr.model].filter(Boolean).join(' ')
   const it=d.items?.[0]||{}
@@ -229,7 +232,7 @@ function Tracking({d,uid,cancel}){
   const fee=late?Math.round(d.total*15)/100:!seller&&d.paid&&['heading_to_seller','at_seller'].includes(s)?d.cancelFee:0
   const contact=()=>alert('Calling and messaging your driver is being connected. For now, use the number the driver shares on arrival.')
   return <Stage full>
-    <div className="dmapfill"><MapLibreMap center={pick} markers={mk} polyline={lineMain||undefined} arrivalTime={clock(arrive)} driverPosition={pos?{lat:pos.lat,lng:pos.lng}:undefined} vehicleIcon={dr.vehicleIcon||d.vehicleIcon||undefined} fitBounds={!pos}/></div>
+    <div className="dmapfill"><MapLibreMap center={pick} markers={mk} polyline={lineMain||undefined} arrivalTime={clock(arrive)} driverPosition={pos?{lat:pos.lat,lng:pos.lng}:undefined} vehicleIcon={icon} fitBounds={!pos}/></div>
     <div className={'sheetp'+(open?' open':'')}>
       <div className="grab" onClick={()=>setOpen(o=>!o)} onTouchStart={e=>{e.currentTarget._y=e.touches[0].clientY}} onTouchEnd={e=>{const dy=e.changedTouches[0].clientY-(e.currentTarget._y||0);if(dy<-30)setOpen(true);else if(dy>30)setOpen(false)}}><i/></div>
       <div className="sbody">

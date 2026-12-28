@@ -573,6 +573,11 @@ export const MapLibreMap: React.FC<MapLibreMapProps> = ({
     markers.forEach(marker => {
       if (!validLL(marker)) return;
       if (marker.type === 'dropoff' && arrivalTime) { markersRef.current[marker.id]?.remove(); delete markersRef.current[marker.id]; return; }
+      if (marker.type === 'driver') {
+        const img = markersRef.current[marker.id]?.getElement().querySelector('img');
+        const url = getVehicleIconUrl(marker.vehicleType, marker.vehicleColor, marker.vehicleIcon);
+        if (img && img.getAttribute('src') !== url) img.setAttribute('src', url);
+      }
       const existingMarker = markersRef.current[marker.id];
       if (existingMarker) {
         if (marker.type === 'driver') {
