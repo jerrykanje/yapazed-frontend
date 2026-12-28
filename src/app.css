@@ -173,3 +173,11 @@ html.dark .sheetbox form{background:#2b3035;color:var(--ink)}
 .talklist p{margin:0;padding:6px 10px;border-radius:12px;background:#f1f3f4;color:#11160a;align-self:flex-start;max-width:85%;overflow-wrap:anywhere}
 .talklist p.mine{align-self:flex-end;background:#d5ddc0}
 .talk+.dbtn{margin-top:6px}
+.chatpage{position:fixed;inset:0;z-index:6;max-width:720px;margin:auto;display:flex;flex-direction:column;background:#fff;padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom)}
+.chatpage>.chathead{flex:none}
+.chatpage>.chathead>b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chathead .acts{margin-left:auto;display:flex;gap:6px;flex:none}
+.chathead .acts button{white-space:nowrap;padding:8px 10px;font-size:13px}
+.chatlist{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.chatpage>.say{flex:none}
+html.dark .chatpage{background:#23272b}

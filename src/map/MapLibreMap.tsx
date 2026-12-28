@@ -572,6 +572,7 @@ export const MapLibreMap: React.FC<MapLibreMapProps> = ({
     // Add/update markers
     markers.forEach(marker => {
       if (!validLL(marker)) return;
+      if (marker.type === 'dropoff' && arrivalTime) { markersRef.current[marker.id]?.remove(); delete markersRef.current[marker.id]; return; }
       const existingMarker = markersRef.current[marker.id];
       if (existingMarker) {
         if (marker.type === 'driver') {
@@ -645,7 +646,7 @@ export const MapLibreMap: React.FC<MapLibreMapProps> = ({
         essential: true
       });
     }
-  }, [markers, isMapLoaded, fitBounds, driverPosition]);
+  }, [markers, isMapLoaded, fitBounds, driverPosition, arrivalTime]);
 
   // Draw the line (or clear it when there is nothing left to show).
   const drawRouteLine = (coords: [number, number][]) => {
@@ -659,6 +660,24 @@ export const MapLibreMap: React.FC<MapLibreMapProps> = ({
         : { type: 'FeatureCollection', features: [] }
     );
   };
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !isMapLoaded || !encodedPolyline) return;
+    const pts = polyline.decode(encodedPolyline).map(([a, b]) => [b, a] as [number, number]);
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg'), line = document.createElementNS(ns, 'polyline');
+    svg.setAttribute('style', 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:hidden');
+    for (const [k, v] of Object.entries({ fill: 'none', stroke: '#6b7f2a', 'stroke-width': '5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) line.setAttribute(k, v);
+    svg.appendChild(line);
+    const draw = () => line.setAttribute('points', pts.map((p) => { const q = m.project(p); return `${q.x},${q.y}`; }).join(' '));
+    const timer = window.setTimeout(() => {
+      if (m.getSource('route') && m.isSourceLoaded('route')) return;
+      m.getCanvasContainer().insertBefore(svg, m.getCanvas().nextSibling);
+      draw(); m.on('move', draw); m.on('resize', draw);
+    }, 2500);
+    return () => { window.clearTimeout(timer); m.off('move', draw); m.off('resize', draw); svg.remove(); };
+  }, [encodedPolyline, isMapLoaded]);
 
   // Update polyline (in place; never throws; re-frames the camera only when the route changes).
   // The page now passes the FULL route; the vehicle code below trims it from the vehicle forward.
